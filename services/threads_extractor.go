@@ -67,6 +67,10 @@ const (
 	// threadsVxPlaceholderText is the og:description Threads gives the mirror
 	// for a post it hides from logged-out viewers (no text, no media).
 	threadsVxPlaceholderText = "View this post on Threads."
+
+	// ThreadsUnavailableMessage is the chat reply for a post Threads does not
+	// show logged out: a fixed link would not open it either.
+	ThreadsUnavailableMessage = "🔒 This Threads post is not available without logging in: it is restricted to certain audiences, private or deleted, so the bot can't download it."
 )
 
 var (
@@ -104,8 +108,9 @@ var (
 
 // Parse errors of a Threads page: an unavailable or quote-only post is not
 // counted as an outage; an empty embed or a login wall on the mirror is.
+// ErrThreadsPostUnavailable reaches the chat reply.
 var (
-	errThreadsPostUnavailable = errors.New("the Threads post is not available (deleted, private or mistyped)")
+	ErrThreadsPostUnavailable = errors.New("the Threads post is not available (deleted, private or mistyped)")
 	errThreadsPostEmpty       = errors.New("no text or media in the Threads embed")
 	errThreadsPostQuoteOnly   = errors.New("the Threads post only quotes another post")
 	errThreadsVxLoginPage     = errors.New("vxthreads answered with the Threads login page")
@@ -136,7 +141,7 @@ func classifyThreadsCall(call threadsCall) (serviceOutcome, string) {
 	isCallerDone := (isFetchFailed == true) && (call.ctxErr != nil)
 	isStatus := (isFetchFailed == true) && (errors.As(call.fetchErr, &statusErr) == true)
 	isFetchCounted := (isFetchFailed == true) && (isCallerDone == false)
-	isPostMissing := errors.Is(call.parseErr, errThreadsPostUnavailable) || errors.Is(call.parseErr, errThreadsPostQuoteOnly)
+	isPostMissing := errors.Is(call.parseErr, ErrThreadsPostUnavailable) || errors.Is(call.parseErr, errThreadsPostQuoteOnly)
 	isParseCounted := (isFetchFailed == false) && (call.parseErr != nil) && (isPostMissing == false)
 
 	if (isFetchCounted == true) && (isStatus == true) {
@@ -197,6 +202,23 @@ func NewThreadsExtractor(tempDir string) *ThreadsExtractor {
 // username like "@fox.com" can't be mistaken for another platform).
 func IsThreadsURL(rawURL string) bool {
 	result := threadsURLPattern.MatchString(rawURL)
+
+	return result
+}
+
+// keepThreadsPostOutcome returns the first answer about the post itself
+// (unavailable or quote-only) of a chain: the embed's answer must not be
+// replaced by the mirror's 404 or login page, and a quote-only embed proves
+// the post is public even when the mirror shows only the placeholder.
+func keepThreadsPostOutcome(kept, err error) error {
+	result := kept
+	isUnavailable := errors.Is(err, ErrThreadsPostUnavailable)
+	isQuoteOnly := errors.Is(err, errThreadsPostQuoteOnly)
+	isOutcome := (isUnavailable == true) || (isQuoteOnly == true)
+
+	if (kept == nil) && (isOutcome == true) {
+		result = err
+	}
 
 	return result
 }
@@ -397,7 +419,7 @@ func parseThreadsEmbed(page string) (threadsPost, error) {
 	isUnavailable := (location == nil) && (strings.Contains(page, threadsEmbedErrorMarker) == true)
 
 	if isUnavailable == true {
-		err = errThreadsPostUnavailable
+		err = ErrThreadsPostUnavailable
 	}
 
 	if location != nil {
@@ -553,7 +575,7 @@ func dropThreadsVxPlaceholder(post threadsPost, err error) (threadsPost, error) 
 	}
 
 	if isHidden == true {
-		resultErr = errThreadsPostUnavailable
+		resultErr = ErrThreadsPostUnavailable
 	}
 
 	return result, resultErr

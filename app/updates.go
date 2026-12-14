@@ -509,6 +509,12 @@ func processMediaDownload(url string, origChat *response.TgChat, origMessage *re
 			return
 		}
 
+		// Threads doesn't show the post logged out, and a fixed link can't
+		// show it either: explain instead.
+		if replyThreadsUnavailable(err, origMessage, origChat) == true {
+			return
+		}
+
 		// The special-download limit refused a Short or a Story: say why
 		// instead of a generic error or a fixed link.
 		if replySpecialDownloadDenied(err, origMessage, origChat) == true {
@@ -1210,6 +1216,10 @@ func buildVxRedditURL(originalURL string) string {
 // instagramGatedLogType is the Telegram message log key of a gated-post reply.
 const instagramGatedLogType = "instagram-gated"
 
+// threadsUnavailableLogType is the Telegram message log key of the reply to an
+// unavailable Threads post.
+const threadsUnavailableLogType = "threads-unavailable"
+
 // gatedAllowanceUsedHint is appended when a private user's monthly allowance of
 // special downloads is used up.
 const gatedAllowanceUsedHint = "You've used all your free special downloads for this month."
@@ -1379,6 +1389,29 @@ func replyInstagramGate(downloadErr error, origMessage *response.TgMessage, orig
 		sent := message.NewSendMessage(gateMsg)
 		result = (sent != nil)
 		services.LogTelegramMessage(origChat.Id, instagramGatedLogType, result, "")
+	}
+
+	return result
+}
+
+// replyThreadsUnavailable explains a Threads post that Threads does not show
+// to logged-out viewers; it reports whether the reply was sent.
+func replyThreadsUnavailable(downloadErr error, origMessage *response.TgMessage, origChat *response.TgChat) bool {
+	result := false
+	isUnavailable := errors.Is(downloadErr, services.ErrThreadsPostUnavailable)
+
+	if isUnavailable == true {
+		log.Printf("🔒 Threads post not available logged out: %v", downloadErr)
+
+		unavailableMsg := payload.TgPlSendMessage{
+			ChatId:              origChat.Id,
+			Text:                services.ThreadsUnavailableMessage,
+			ReplyToMessageId:    origMessage.MessageId,
+			DisableNotification: true,
+		}
+		sent := message.NewSendMessage(unavailableMsg)
+		result = (sent != nil)
+		services.LogTelegramMessage(origChat.Id, threadsUnavailableLogType, result, "")
 	}
 
 	return result

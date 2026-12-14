@@ -174,11 +174,13 @@ func (sd *SmartDownloader) runChain(ctx context.Context, mediaURL string, downlo
 }
 
 // chainRun is what a chain carries between its phases: where the sequential
-// part starts, its last error and the result kept as a last resort.
+// part starts, its last error, the first Threads post outcome (it wins over a
+// later method's error) and the result kept as a last resort.
 type chainRun struct {
-	startIdx   int
-	lastErr    error
-	lastResort []*MediaInfo
+	startIdx    int
+	lastErr     error
+	postOutcome error
+	lastResort  []*MediaInfo
 }
 
 // runSequentialMethods tries the methods from run.startIdx one by one. A
@@ -239,6 +241,7 @@ func (sd *SmartDownloader) runSequentialMethods(
 		}
 
 		paidOutcome.add(method, err)
+		run.postOutcome = keepThreadsPostOutcome(run.postOutcome, err)
 		run.lastResort = lastResortMediaOf(run.lastResort, err)
 
 		// A paid provider's answer about the content (private account, no
@@ -259,6 +262,11 @@ func (sd *SmartDownloader) runSequentialMethods(
 func finishFailedChain(mediaURL string, strategy *ExtractionStrategy, startTime time.Time, run chainRun) ([]*MediaInfo, error) {
 	totalDuration := time.Since(startTime)
 	var chainErr error
+	cause := run.lastErr
+
+	if run.postOutcome != nil {
+		cause = run.postOutcome
+	}
 
 	if run.lastResort != nil {
 		log.Printf("📝 Every media method failed for %s, sending the result kept as a last resort", mediaURL)
@@ -268,7 +276,7 @@ func finishFailedChain(mediaURL string, strategy *ExtractionStrategy, startTime 
 	// If all methods failed and nothing was kept, return error
 	if run.lastResort == nil {
 		LogExtraction(strategy.Platform, mediaURL, "all-methods", false, 0, totalDuration)
-		chainErr = fmt.Errorf("all extraction methods failed for %s: %w", mediaURL, run.lastErr)
+		chainErr = fmt.Errorf("all extraction methods failed for %s: %w", mediaURL, cause)
 	}
 
 	return run.lastResort, chainErr

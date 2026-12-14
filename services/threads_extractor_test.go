@@ -273,7 +273,7 @@ func TestClassifyThreadsCall(t *testing.T) {
 		{"caller cancel on a 5xx", threadsCall{ctxErr: context.Canceled, fetchErr: &httpStatusError{StatusCode: http.StatusBadGateway}, parseCode: ServiceErrorParse}, serviceOutcomeNone, ""},
 		{"embed changed", threadsCall{parseErr: errors.New("no Threads post in the embed"), parseCode: ServiceErrorParse}, serviceOutcomeFailure, ServiceErrorParse},
 		{"mirror tags gone", threadsCall{parseErr: errors.New("no Threads post on the vxthreads page"), parseCode: ServiceErrorWrongContent}, serviceOutcomeFailure, ServiceErrorWrongContent},
-		{"post not available", threadsCall{parseErr: errThreadsPostUnavailable, parseCode: ServiceErrorParse}, serviceOutcomeNone, ""},
+		{"post not available", threadsCall{parseErr: ErrThreadsPostUnavailable, parseCode: ServiceErrorParse}, serviceOutcomeNone, ""},
 		{"embed without text or media", threadsCall{parseErr: errThreadsPostEmpty, parseCode: ServiceErrorParse}, serviceOutcomeFailure, ServiceErrorParse},
 		{"quote-only post", threadsCall{parseErr: errThreadsPostQuoteOnly, parseCode: ServiceErrorParse}, serviceOutcomeNone, ""},
 		{"mirror login page", threadsCall{parseErr: errThreadsVxLoginPage, parseCode: ServiceErrorWrongContent}, serviceOutcomeFailure, ServiceErrorWrongContent},
@@ -369,7 +369,7 @@ func TestThreadsEmbedOfAnUnavailablePostFails(t *testing.T) {
 
 	_, err := parseThreadsEmbed(page)
 
-	if errors.Is(err, errThreadsPostUnavailable) == false {
+	if errors.Is(err, ErrThreadsPostUnavailable) == false {
 		t.Fatalf("got %v", err)
 	}
 }
@@ -389,7 +389,7 @@ func TestThreadsVxthreadsPlaceholderOfAHiddenPostIsUnavailable(t *testing.T) {
 
 	_, err := parseThreadsVxPage(page)
 
-	if errors.Is(err, errThreadsPostUnavailable) == false {
+	if errors.Is(err, ErrThreadsPostUnavailable) == false {
 		t.Fatalf("got %v", err)
 	}
 }
@@ -402,5 +402,52 @@ func TestThreadsVxthreadsPlaceholderIsNotACaption(t *testing.T) {
 
 	if (err != nil) || (post.Text != "") || (len(post.Media) != 1) {
 		t.Fatalf("got %+v, %v", post, err)
+	}
+}
+
+func TestThreadsChainKeepsThePostOutcomeOfTheEmbed(t *testing.T) {
+	unavailableEmbed := vxredditFixture(t, "threads_embed_unavailable.html")
+	hiddenMirror := vxredditFixture(t, "threads_vx_hidden.html")
+	cases := []struct {
+		name            string
+		embed           string
+		mirrorStatus    int
+		mirror          string
+		wantUnavailable bool
+	}{
+		{"unavailable embed, mirror 404", unavailableEmbed, http.StatusNotFound, "", true},
+		{"unavailable embed, mirror login page", unavailableEmbed, http.StatusOK, vxredditFixture(t, "threads_vx_login.html"), true},
+		{"embed down, mirror placeholder", "", http.StatusOK, hiddenMirror, true},
+		{"quote-only embed, mirror placeholder", threadsQuoteOnlyEmbedFixture, http.StatusOK, hiddenMirror, false},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			newAlertRecorder(t)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				isVx := strings.HasPrefix(r.URL.Path, "/vx/")
+
+				if (isVx == false) && (c.embed == "") {
+					w.WriteHeader(http.StatusServiceUnavailable)
+				}
+
+				if (isVx == false) && (c.embed != "") {
+					fmt.Fprint(w, c.embed)
+				}
+
+				if isVx == true {
+					w.WriteHeader(c.mirrorStatus)
+					fmt.Fprint(w, c.mirror)
+				}
+			}))
+			t.Cleanup(server.Close)
+			sd := &SmartDownloader{threads: newTestThreadsExtractor(t, server)}
+
+			_, _, err := sd.runChain(context.Background(), "https://www.threads.com/@a/post/ABCDEF1", nil)
+
+			if (err == nil) || (errors.Is(err, ErrThreadsPostUnavailable) != c.wantUnavailable) {
+				t.Fatalf("got %v, want unavailable=%v", err, c.wantUnavailable)
+			}
+		})
 	}
 }
