@@ -277,7 +277,7 @@ func TestOffReasonsAndTheirPrecedence(t *testing.T) {
 				t.Setenv("ENABLE_9GAG", "false")
 				t.Setenv("ENABLE_THREADS", "false")
 			},
-			want: map[string]string{kkTikTokServiceName: serviceOffPlatform, tikwmServiceName: serviceOffPlatform, fxTwitterServiceName: serviceOffPlatform, relayYouTubeKey: serviceOffPlatform, youtubeApifyServiceName: serviceOffPlatform, youtubePostServiceName: serviceOffPlatform, redditVxredditServiceName: serviceOffPlatform, facebedServiceName: serviceOffPlatform, ninegagAPIServiceName: serviceOffPlatform, threadsEmbedServiceName: serviceOffPlatform, vxthreadsServiceName: serviceOffPlatform},
+			want: map[string]string{kkTikTokServiceName: serviceOffPlatform, tikwmServiceName: serviceOffPlatform, fxTwitterServiceName: serviceOffPlatform, relayYouTubeKey: serviceOffPlatform, youtubeApifyServiceName: serviceOffPlatform, youtubePostServiceName: serviceOffPlatform, redditVxredditServiceName: serviceOffPlatform, facebedServiceName: serviceOffPlatform, ninegagAPIServiceName: serviceOffPlatform, threadsEmbedServiceName: serviceOffPlatform, vxthreadsServiceName: serviceOffPlatform, fixthreadsServiceName: serviceOffPlatform},
 		},
 		{
 			name: "no Apify token wins over special downloads off",
@@ -493,6 +493,7 @@ func TestServiceCatalogGuards(t *testing.T) {
 		kkTikTokServiceName, kkTikTokServiceName + serviceProbeSuffix,
 		redditVxredditServiceName, redditVxredditServiceName + serviceProbeSuffix,
 		facebedServiceName, facebedServiceName + serviceProbeSuffix,
+		fixthreadsServiceName, fixthreadsServiceName + serviceProbeSuffix,
 		apifyServiceName, storiesApifyServiceName, youtubeApifyServiceName, hikerServiceName,
 		youtubePostServiceName,
 		tikwmServiceName, fxTwitterServiceName, threadsEmbedServiceName, vxthreadsServiceName, ninegagAPIServiceName,

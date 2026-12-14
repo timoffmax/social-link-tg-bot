@@ -21,13 +21,12 @@ func instagramExtractionMethods(url string) []ExtractionMethod {
 	return result
 }
 
-// threadsExtractionStrategy reads the post from Meta's embed (every item, in
-// order), then from the vxthreads mirror (datacenter-robust, but only one
-// video and image of a mixed carousel). Disabled Threads gets no methods.
+// threadsExtractionStrategy reads Meta's embed, then vxthreads, then (only for
+// a post hidden from logged-out viewers) fixthreads; disabled Threads gets none.
 func threadsExtractionStrategy() *ExtractionStrategy {
 	result := &ExtractionStrategy{
 		Platform:   ThreadsPlatform,
-		Methods:    []ExtractionMethod{MethodThreadsEmbed, MethodThreadsVxthreads},
+		Methods:    []ExtractionMethod{MethodThreadsEmbed, MethodThreadsVxthreads, MethodThreadsFixthreads},
 		Sequential: true,
 	}
 
@@ -113,6 +112,7 @@ const (
 	MethodFacebookFacebedVideo
 	MethodYouTubeRelay
 	MethodInstaFix
+	MethodThreadsFixthreads
 )
 
 // ExtractionStrategy defines the order of methods to try for a platform
@@ -362,6 +362,8 @@ func (es *ExtractionStrategy) LogStrategy() {
 			methodNames[i] = "youtube-relay"
 		case MethodInstaFix:
 			methodNames[i] = "instafix"
+		case MethodThreadsFixthreads:
+			methodNames[i] = "threads-fixthreads"
 		default:
 			methodNames[i] = "unknown"
 		}

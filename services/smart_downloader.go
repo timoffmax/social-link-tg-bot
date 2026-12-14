@@ -205,6 +205,11 @@ func (sd *SmartDownloader) runSequentialMethods(
 		}
 
 		method := strategy.Methods[i]
+
+		if isHiddenPostSkipped(method, run.postOutcome) == true {
+			continue
+		}
+
 		kind, isCosted := costedChainMethods[method]
 		isChargeable := (isCosted == true) && (sd.canRunCostedMethod(method, mediaURL) == true)
 		isRefused := (isChargeable == true) && (download.reserve() == false)
@@ -255,6 +260,21 @@ func (sd *SmartDownloader) runSequentialMethods(
 	run.lastErr = paidOutcome.cause(run.lastErr)
 
 	return result, winner, run
+}
+
+// hiddenPostMethods run only for a Threads post the earlier methods found
+// hidden from logged-out viewers.
+var hiddenPostMethods = map[ExtractionMethod]bool{
+	MethodThreadsFixthreads: true,
+}
+
+// isHiddenPostSkipped reports a hidden-post method in a chain that has not
+// found the post hidden.
+func isHiddenPostSkipped(method ExtractionMethod, postOutcome error) bool {
+	isHidden := errors.Is(postOutcome, ErrThreadsPostUnavailable)
+	result := (hiddenPostMethods[method] == true) && (isHidden == false)
+
+	return result
 }
 
 // finishFailedChain returns the result kept as a last resort, or the chain's
@@ -553,6 +573,11 @@ func (sd *SmartDownloader) executeStrategy(
 
 	case MethodThreadsVxthreads:
 		mediaInfos, err := sd.runExtractorMethod(ctx, strategy, mediaURL, "threads-vxthreads", sd.threads.ExtractVxthreads, overallStart, methodStartTime)
+
+		return mediaInfos, err
+
+	case MethodThreadsFixthreads:
+		mediaInfos, err := sd.runExtractorMethod(ctx, strategy, mediaURL, "threads-fixthreads", sd.threads.ExtractFixthreads, overallStart, methodStartTime)
 
 		return mediaInfos, err
 

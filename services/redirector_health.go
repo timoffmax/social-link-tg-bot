@@ -30,7 +30,7 @@ const (
 	kkTikTokProbeVideoID      = "7633407742224469268"
 )
 
-// CheckRedirectorHealth probes each kk redirector, InstaFix, vxreddit, facebed and the
+// CheckRedirectorHealth probes each kk redirector, InstaFix, vxreddit, facebed, fixthreads and the
 // home relay (when configured) once and feeds the shared outage tracker, so
 // repeated probe failures alert the admin and a later success sends a
 // recovery notice. It also reads the free
@@ -60,6 +60,7 @@ func CheckRedirectorHealth() {
 
 	probeVxreddit()
 	probeFacebed()
+	probeFixthreads()
 	probeRelay()
 	CheckHikerBalance()
 	RefreshApifyUsage()
@@ -86,6 +87,30 @@ func probeFacebed() {
 
 	if err != nil {
 		message := fmt.Sprintf("probe: %v", err)
+		log.Printf("🩺 [%s] probe failed: %v", service, err)
+		ReportServiceFailure(service, message)
+	}
+
+	if err == nil {
+		log.Printf("🩺 [%s] probe OK", service)
+		ReportServiceSuccess(service)
+	}
+}
+
+// fixthreadsProbePostPath is a photo post hidden from logged-out viewers, so
+// the probe also tests fixthreads' session; replace it if it is deleted.
+const fixthreadsProbePostPath = "@workation_memes/post/DgTEx7WjeJA"
+
+// probeFixthreads checks that fixthreads still reads the hidden probe post
+// and that its photo downloads from the CDN.
+func probeFixthreads() {
+	service := fixthreadsProbeKey
+	ctx := context.Background()
+	extractor := NewThreadsExtractor("")
+	err := extractor.checkFixthreadsHealth(ctx, fixthreadsProbePostPath)
+
+	if err != nil {
+		message := fmt.Sprintf("probe (post %s): %v", fixthreadsProbePostPath, err)
 		log.Printf("🩺 [%s] probe failed: %v", service, err)
 		ReportServiceFailure(service, message)
 	}

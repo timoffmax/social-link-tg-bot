@@ -296,6 +296,7 @@ const SERVICE_FIXTURES: ServiceFixture[] = [
   { key: '9gag-api', label: '9GAG API helper', kind: 'free', platforms: ['9gag'], role: 'Photos and articles after yt-dlp', fallback: true, state: 'off', off_reason: 'platform_off', traffic: { ok: 50, failed: 49, failures: 1, code: 'http_4xx' } },
   { key: 'threads-embed', label: 'Threads embed', kind: 'free', platforms: ['threads'], role: 'Posts from Meta’s embed page (first step)', state: 'ok', traffic: { ok: 2, failed: 9, failures: 0, code: 'parse' } },
   { key: 'vxthreads', label: 'vxthreads', kind: 'free', platforms: ['threads'], role: 'Posts from the mirror after the embed fails', fallback: true, state: 'idle' },
+  { key: 'fixthreads', label: 'fixthreads', kind: 'free', platforms: ['threads'], role: 'Posts hidden from logged-out viewers, after the embed and vxthreads', fallback: true, has_probe: true, state: 'ok', probe: { ok: 0.5 } },
 ];
 
 function servicesComponent(mode: Mode): PublishedComponent<ServicesStatus> | null {

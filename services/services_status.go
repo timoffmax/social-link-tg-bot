@@ -141,6 +141,7 @@ const (
 	kkTikTokProbeKey       = kkTikTokServiceName + serviceProbeSuffix
 	vxredditProbeKey       = redditVxredditServiceName + serviceProbeSuffix
 	facebedProbeKey        = facebedServiceName + serviceProbeSuffix
+	fixthreadsProbeKey     = fixthreadsServiceName + serviceProbeSuffix
 	relayInstagramKey      = relayPlatformInstagram + relayServiceSuffix
 	relayYouTubeKey        = relayPlatformYouTube + relayServiceSuffix
 	relayInstagramProbeKey = relayInstagramKey + serviceProbeSuffix
@@ -329,6 +330,17 @@ var serviceCatalog = []serviceCatalogEntry{
 		Platforms:  []string{settings.PlatformThreads},
 		IsFallback: true,
 		TrafficKey: vxthreadsServiceName,
+		offRules:   []string{serviceOffPlatform},
+	},
+	{
+		Key:        fixthreadsServiceName,
+		Label:      "fixthreads",
+		Kind:       serviceKindFree,
+		Role:       "Posts hidden from logged-out viewers, after the embed and vxthreads",
+		Platforms:  []string{settings.PlatformThreads},
+		IsFallback: true,
+		TrafficKey: fixthreadsServiceName,
+		ProbeKey:   fixthreadsProbeKey,
 		offRules:   []string{serviceOffPlatform},
 	},
 }

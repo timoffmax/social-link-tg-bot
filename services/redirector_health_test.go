@@ -343,6 +343,8 @@ func probeAllServicesHandler(w http.ResponseWriter, r *http.Request) {
 		probeFacebedPhotoHandler(w, r)
 	case probeFacebedCDNHost:
 		probeFacebedImageHandler(w, r)
+	case probeFixthreadsHost, probeFixthreadsCDNHost:
+		probeFixthreadsHandler(w, r)
 	case probeInstagramCDNHost, probeTikTokCDNHost:
 		probeWriteMedia(w, probeMediaPayload)
 	default:
@@ -790,7 +792,7 @@ func TestCheckRedirectorHealthProbesEveryService(t *testing.T) {
 	requests := &probeRequestLog{}
 
 	alerts := probeCaptureAdminAlerts(t)
-	probeForgetTrackerState(t, probeKKInstagramService, probeInstaFixService, probeKKTikTokService, probeVxredditService, probeFacebedService)
+	probeForgetTrackerState(t, probeKKInstagramService, probeInstaFixService, probeKKTikTokService, probeVxredditService, probeFacebedService, fixthreadsProbeKey)
 	probeServeHTTPS(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests.record(r)
 		probeAllServicesHandler(w, r)
@@ -798,7 +800,7 @@ func TestCheckRedirectorHealthProbesEveryService(t *testing.T) {
 
 	CheckRedirectorHealth()
 
-	for _, service := range []string{probeKKInstagramService, probeInstaFixService, probeKKTikTokService, probeVxredditService, probeFacebedService} {
+	for _, service := range []string{probeKKInstagramService, probeInstaFixService, probeKKTikTokService, probeVxredditService, probeFacebedService, fixthreadsProbeKey} {
 		if got := probeTrackerFailures(service); got != 0 {
 			t.Errorf("%s: healthy probe recorded %d failure(s)", service, got)
 		}
@@ -811,6 +813,8 @@ func TestCheckRedirectorHealthProbesEveryService(t *testing.T) {
 		probeVxredditHost + vxredditProbePath,
 		probeFacebedHost + probeFacebedPostPath,
 		probeFacebedCDNHost + probeFacebedCDNPath,
+		probeFixthreadsHost + "/" + fixthreadsProbePostPath,
+		probeFixthreadsCDNHost + probeFixthreadsCDNPath,
 	}
 
 	for _, target := range wantTargets {

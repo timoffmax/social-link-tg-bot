@@ -18,9 +18,12 @@ import (
 // yt-dlp has no Threads extractor, so it reads Meta's server-rendered post
 // embed, and falls back to the vxthreads mirror's og/twitter tags.
 type ThreadsExtractor struct {
-	tempDir  string
-	pageBase string
-	vxBase   string
+	tempDir        string
+	pageBase       string
+	vxBase         string
+	fxBase         string
+	fxMediaDomains []string
+	fxMediaScheme  string
 }
 
 const (
@@ -195,7 +198,16 @@ type threadsMedia struct {
 
 // NewThreadsExtractor creates a Threads extractor.
 func NewThreadsExtractor(tempDir string) *ThreadsExtractor {
-	return &ThreadsExtractor{tempDir: tempDir, pageBase: threadsPageBase, vxBase: threadsVxBase}
+	result := &ThreadsExtractor{
+		tempDir:        tempDir,
+		pageBase:       threadsPageBase,
+		vxBase:         threadsVxBase,
+		fxBase:         threadsFixthreadsBase,
+		fxMediaDomains: fixthreadsMediaDomains,
+		fxMediaScheme:  fixthreadsMediaScheme,
+	}
+
+	return result
 }
 
 // IsThreadsURL reports whether a URL is a Threads link (by host, so a
