@@ -77,7 +77,9 @@ func markDatabaseOpenForTest(t *testing.T) {
 
 	restore := UseDatabaseHandle(db)
 
+	// A relay call's background record reads the handle until it ends.
 	t.Cleanup(func() {
+		relayRecordsInFlight.Wait()
 		restore()
 		db.Close()
 	})

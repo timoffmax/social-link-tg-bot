@@ -66,6 +66,7 @@ func useFakeRelayLog(t *testing.T) *fakeRelayLog {
 	relayRequestLog = fake
 	relayStatusNow = func() time.Time { return relayStatusTestNow }
 	t.Cleanup(func() {
+		relayRecordsInFlight.Wait()
 		relayRequestLog = previousLog
 		relayStatusNow = previousNow
 	})

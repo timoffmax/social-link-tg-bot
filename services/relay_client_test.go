@@ -95,9 +95,11 @@ func startRelayTestServer(t *testing.T, handler http.HandlerFunc) *relayTestServ
 	return fake
 }
 
-// writeRelayTestToken writes the bearer token file and returns its path.
+// writeRelayTestToken writes the bearer token file and returns its path; a
+// relay call needs it, so the call's background record ends with the test.
 func writeRelayTestToken(t *testing.T) string {
 	t.Helper()
+	t.Cleanup(relayRecordsInFlight.Wait)
 
 	path := filepath.Join(t.TempDir(), "relay.token")
 
