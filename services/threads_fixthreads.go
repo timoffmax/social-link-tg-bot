@@ -30,6 +30,10 @@ const (
 	// fixthreadsReplyPrefix starts the "Replying to" line above the caption.
 	fixthreadsReplyPrefix = "-# ↩️"
 
+	// fixthreadsQuoteMark starts each line of the parent's text in the
+	// "Replying to" header text.
+	fixthreadsQuoteMark = ">"
+
 	// fixthreadsQuotePrefix starts the block of a quoted post.
 	fixthreadsQuotePrefix = "-# ↪️"
 
@@ -58,6 +62,10 @@ var (
 
 	// fixthreadsAuthorPattern captures the author from the header text.
 	fixthreadsAuthorPattern = regexp.MustCompile(`^### \[@([A-Za-z0-9._]+)\]`)
+
+	// fixthreadsReplyAuthorPattern captures the parent's username in the
+	// "Replying to" line.
+	fixthreadsReplyAuthorPattern = regexp.MustCompile(`\[@([A-Za-z0-9._]+)\]`)
 
 	// fixthreadsOwnSlotPattern matches the post's own media slots ("0.jpg",
 	// "3.mp4"); a quoted post's slots start with "q", the avatar is "a".
@@ -303,6 +311,7 @@ func parseFixthreadsComponents(components []fixthreadsComponent, wantCode string
 
 	result.Text = fixthreadsCaption(header)
 	result.Media = fixthreadsSlots(components)
+	result.Parent = fixthreadsParent(header)
 
 	if result.Author == "" {
 		err = fmt.Errorf("%w: no author", errFixthreadsNoEmbed)
@@ -405,6 +414,49 @@ func fixthreadsOwnSlots(items []fixthreadsItem) []threadsMedia {
 		if isSlot == true {
 			result = append(result, threadsMedia{Type: mediaType, URL: item.Media.URL})
 		}
+	}
+
+	return result
+}
+
+// fixthreadsParent reads the replied-to post from the "Replying to" header
+// text (fixthreads shows no parent media).
+func fixthreadsParent(header []string) *threadsPost {
+	var result *threadsPost
+
+	for _, text := range header {
+		isReplyLine := strings.HasPrefix(text, fixthreadsReplyPrefix)
+
+		if (isReplyLine == true) && (result == nil) {
+			result = parseFixthreadsReplyLine(text)
+		}
+	}
+
+	return result
+}
+
+// parseFixthreadsReplyLine turns one "Replying to" header text into the
+// parent post, or nil without a username.
+func parseFixthreadsReplyLine(text string) *threadsPost {
+	var result *threadsPost
+	lines := strings.Split(text, "\n")
+	authorMatch := fixthreadsReplyAuthorPattern.FindStringSubmatch(lines[0])
+	quoted := make([]string, 0, len(lines))
+
+	for _, line := range lines[1:] {
+		isQuote := strings.HasPrefix(line, fixthreadsQuoteMark)
+		withoutMark := strings.TrimPrefix(line, fixthreadsQuoteMark)
+		unquoted := strings.TrimPrefix(withoutMark, " ")
+
+		if isQuote == true {
+			quoted = append(quoted, unquoted)
+		}
+	}
+
+	if len(authorMatch) == 2 {
+		joined := strings.Join(quoted, "\n")
+		text := fixthreadsPlainText(joined)
+		result = &threadsPost{Author: authorMatch[1], Text: text}
 	}
 
 	return result

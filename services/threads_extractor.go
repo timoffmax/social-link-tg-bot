@@ -63,6 +63,20 @@ const (
 	threadsQuoteMarker = `class="QuotePostContainer"`
 	threadsDateMarker  = `class="PostDateContainer"`
 
+	// threadsParentMinText is the share of the caption a reply's parent text
+	// keeps when the reply's own text would fill it.
+	threadsParentMinText = 200
+
+	// threadsReplyLineTemplate introduces a reply's parent post in the
+	// caption (the parent's profile mention).
+	threadsReplyLineTemplate = "↩️ Replying to %s"
+
+	// threadsParentQuoteTemplate holds the parent's escaped text.
+	threadsParentQuoteTemplate = "<blockquote>%s</blockquote>"
+
+	// threadsCutMark ends a parent text cut to fit the caption.
+	threadsCutMark = "…"
+
 	// threadsEmbedErrorMarker is Meta's "Thread not available" block, shown
 	// for a deleted, private or mistyped post.
 	threadsEmbedErrorMarker = `class="EmbedError"`
@@ -86,6 +100,10 @@ var (
 
 	// threadsMainPostPattern finds the post's own block in the embed.
 	threadsMainPostPattern = regexp.MustCompile(`class="OuterContainer OuterContainerFull(?: OuterContainerFollowButton)?"`)
+
+	// threadsParentPostPattern finds a replied-to post's block, which comes
+	// before the post's own block and has no "Full" container.
+	threadsParentPostPattern = regexp.MustCompile(`class="OuterContainer(?: OuterContainerFollowButton)?"`)
 
 	// threadsAuthorPattern captures the author's username in the embed.
 	threadsAuthorPattern = regexp.MustCompile(`class="HeaderLink"><span>([^<]+)</span>`)
@@ -181,13 +199,14 @@ func reportThreadsCall(service string, call threadsCall, err error) {
 }
 
 // threadsPost is a parsed Threads post; Poster is the vxthreads twitter:image
-// (a video's poster).
+// (a video's poster), Parent the post it replies to (nil when unknown).
 type threadsPost struct {
 	Author  string
 	Text    string
 	Media   []threadsMedia
 	Poster  string
 	PageURL string
+	Parent  *threadsPost
 }
 
 // threadsMedia is one photo or video of a post.
@@ -437,6 +456,7 @@ func parseThreadsEmbed(page string) (threadsPost, error) {
 	if location != nil {
 		section := page[location[0]:]
 		result = parseThreadsSection(section)
+		result.Parent = parseThreadsParent(page[:location[0]])
 		err = nil
 	}
 
@@ -445,21 +465,50 @@ func parseThreadsEmbed(page string) (threadsPost, error) {
 	}
 
 	// Neither text nor media: the next method tries instead of sending only
-	// the author.
+	// the author (or only the parent).
 	isEmpty := (err == nil) && (result.Text == "") && (len(result.Media) == 0)
 
 	if isEmpty == true {
-		err = threadsEmptyPostError(page)
+		ownSection := page[location[0]:]
+		err = threadsEmptyPostError(ownSection)
 	}
 
 	return result, err
 }
 
+// parseThreadsParent reads the replied-to post from the last parent block,
+// cut at the post's own block so it can't take the post's text or media.
+func parseThreadsParent(beforeOwn string) *threadsPost {
+	var result *threadsPost
+	locations := threadsParentPostPattern.FindAllStringIndex(beforeOwn, -1)
+
+	if len(locations) > 0 {
+		lastStart := locations[len(locations)-1][0]
+		parent := parseThreadsSection(beforeOwn[lastStart:])
+		result = keptThreadsParent(parent)
+	}
+
+	return result
+}
+
+// keptThreadsParent returns the parent when it has an author and something
+// to show, else nil.
+func keptThreadsParent(parent threadsPost) *threadsPost {
+	var result *threadsPost
+	hasContent := (parent.Text != "") || (len(parent.Media) > 0)
+
+	if (parent.Author != "") && (hasContent == true) {
+		result = &parent
+	}
+
+	return result
+}
+
 // threadsEmptyPostError tells a quote-only post from an embed whose markup
-// changed.
-func threadsEmptyPostError(page string) error {
+// changed, by the post's own block (a parent's quote is not the post's).
+func threadsEmptyPostError(ownSection string) error {
 	result := errThreadsPostEmpty
-	isQuoteOnly := strings.Contains(page, threadsQuoteMarker)
+	isQuoteOnly := strings.Contains(ownSection, threadsQuoteMarker)
 
 	if isQuoteOnly == true {
 		result = errThreadsPostQuoteOnly
@@ -649,40 +698,54 @@ func applyThreadsVxTag(post threadsPost, name, value string) threadsPost {
 	return result
 }
 
-// buildMedia downloads the post's media (the first item carries the caption)
-// or returns a text-only post as one text item.
+// buildMedia downloads the media of the post and its parent (the first item
+// carries the caption), or returns a post without media as one text item.
 func (e *ThreadsExtractor) buildMedia(ctx context.Context, post threadsPost, postURL string) ([]*MediaInfo, error) {
 	var result []*MediaInfo
 	var err error
+	parentMedia := threadsParentMedia(post)
+	hasMedia := (len(post.Media) > 0) || (len(parentMedia) > 0)
 
-	if len(post.Media) == 0 {
-		caption := threadsCaption(post, threadsMaxText, postURL)
-		result = []*MediaInfo{{Type: MediaTypeText, URL: postURL, Caption: caption}}
+	if hasMedia == true {
+		result, err = e.downloadMedia(ctx, post, postURL)
 	}
 
-	if len(post.Media) > 0 {
-		result, err = e.downloadMedia(ctx, post, postURL)
+	isTextOnly := (hasMedia == false) || ((err != nil) && (len(post.Media) == 0))
+
+	if isTextOnly == true {
+		caption := threadsCaption(post, threadsMaxText, postURL)
+		result = []*MediaInfo{{Type: MediaTypeText, URL: postURL, Caption: caption}}
+		err = nil
 	}
 
 	return result, err
 }
 
-// downloadMedia downloads every item; the loop stops at the chain's deadline.
-func (e *ThreadsExtractor) downloadMedia(ctx context.Context, post threadsPost, postURL string) ([]*MediaInfo, error) {
-	var result []*MediaInfo
-	var err error
-	timestamp := time.Now().UnixNano()
+// threadsParentMedia returns the media of the post's parent, if any.
+func threadsParentMedia(post threadsPost) []threadsMedia {
+	var result []threadsMedia
 
-	for i, item := range post.Media {
-		mediaInfo, itemErr := e.downloadItem(ctx, item, timestamp, i)
-
-		if itemErr == nil {
-			mediaInfo.URL = postURL
-			result = append(result, mediaInfo)
-		}
+	if post.Parent != nil {
+		result = post.Parent.Media
 	}
 
-	if len(result) == 0 {
+	return result
+}
+
+// downloadMedia downloads the own media first (so the deadline can't cost
+// them), then the parent's, and returns the parent's first in thread order.
+func (e *ThreadsExtractor) downloadMedia(ctx context.Context, post threadsPost, postURL string) ([]*MediaInfo, error) {
+	var err error
+	timestamp := time.Now().UnixNano()
+	parentMedia := threadsParentMedia(post)
+	own := e.downloadItems(ctx, post.Media, timestamp, 0, postURL)
+	parent := e.downloadItems(ctx, parentMedia, timestamp, len(post.Media), postURL)
+	result := append(parent, own...)
+	isOwnLost := (len(post.Media) > 0) && (len(own) == 0)
+
+	if (len(result) == 0) || (isOwnLost == true) {
+		removeMediaFiles(result)
+		result = nil
 		err = fmt.Errorf("no Threads media could be downloaded for %s", postURL)
 	}
 
@@ -692,6 +755,23 @@ func (e *ThreadsExtractor) downloadMedia(ctx context.Context, post threadsPost, 
 	}
 
 	return result, err
+}
+
+// downloadItems downloads items in order, numbering the files from offset;
+// failed items are skipped and the loop stops at the chain's deadline.
+func (e *ThreadsExtractor) downloadItems(ctx context.Context, items []threadsMedia, timestamp int64, offset int, postURL string) []*MediaInfo {
+	var result []*MediaInfo
+
+	for i, item := range items {
+		mediaInfo, itemErr := e.downloadItem(ctx, item, timestamp, (offset + i))
+
+		if itemErr == nil {
+			mediaInfo.URL = postURL
+			result = append(result, mediaInfo)
+		}
+	}
+
+	return result
 }
 
 // downloadItem downloads one photo or video, within Telegram's upload limit.
@@ -732,6 +812,75 @@ func (e *ThreadsExtractor) downloadItem(ctx context.Context, item threadsMedia, 
 func threadsCaption(post threadsPost, maxText int, postURL string) string {
 	caption := authorCaption{Platform: ThreadsPlatform, Username: post.Author, Text: post.Text, PostURL: postURL, MaxText: maxText}
 	result := buildAuthorCaption(caption)
+
+	if post.Parent != nil {
+		result = threadsReplyCaption(post, maxText, postURL)
+	}
+
+	return result
+}
+
+// threadsReplyCaption puts the parent's mention and quoted text between the
+// author line and the reply's text; the reply's text wins the shared budget.
+func threadsReplyCaption(post threadsPost, maxText int, postURL string) string {
+	authorLine := FormatAuthorCaption(ThreadsPlatform, "", post.Author, "")
+	parentMention := FormatProfileMention(ThreadsPlatform, post.Parent.Author)
+	replyLine := fmt.Sprintf(threadsReplyLineTemplate, parentMention)
+	frame := threadsReplyFrame(authorLine, replyLine, threadsCutMark, "")
+	budget := maxText - len(frame) - len(gatedCaptionSeparator)
+
+	if maxText == 0 {
+		linkSuffix := FormatOriginalLink(postURL)
+		budget = TelegramCaptionLimitBytes - len(frame) - len(gatedCaptionSeparator) - len(linkSuffix)
+	}
+
+	ownWhole := escapeCaptionLines(post.Text, false, EscapeForTelegramHTML)
+	parentBudget := min(max((budget-len(ownWhole)), threadsParentMinText), budget)
+	parentText := fitThreadsParentText(post.Parent.Text, parentBudget)
+	ownText := fitEscapedCaption(post.Text, (budget - len(parentText)), false, EscapeForTelegramHTML)
+	body := threadsReplyFrame("", replyLine, parentText, ownText)
+	result := FormatAuthorCaption(ThreadsPlatform, "", post.Author, body)
+
+	return result
+}
+
+// threadsReplyFrame joins an optional author line, the reply line, the
+// quoted parent text and the reply's own text, skipping empty parts.
+func threadsReplyFrame(authorLine, replyLine, parentText, ownText string) string {
+	parts := []string{}
+
+	if authorLine != "" {
+		parts = append(parts, authorLine, gatedCaptionSeparator)
+	}
+
+	parts = append(parts, replyLine)
+
+	if parentText != "" {
+		quote := fmt.Sprintf(threadsParentQuoteTemplate, parentText)
+		parts = append(parts, "\n", quote)
+	}
+
+	if ownText != "" {
+		parts = append(parts, gatedCaptionSeparator, ownText)
+	}
+
+	result := strings.Join(parts, "")
+
+	return result
+}
+
+// fitThreadsParentText escapes the parent's text into budget bytes, ending a
+// cut text with threadsCutMark.
+func fitThreadsParentText(text string, budget int) string {
+	result := fitEscapedCaption(text, budget, false, EscapeForTelegramHTML)
+	whole := escapeCaptionLines(text, false, EscapeForTelegramHTML)
+	isCut := (len(whole) > budget)
+
+	if isCut == true {
+		cutBudget := budget - len(threadsCutMark)
+		cut := fitEscapedCaption(text, cutBudget, false, EscapeForTelegramHTML)
+		result = fmt.Sprintf("%s%s", strings.TrimSpace(cut), threadsCutMark)
+	}
 
 	return result
 }

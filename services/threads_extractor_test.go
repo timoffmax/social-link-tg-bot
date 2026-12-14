@@ -22,6 +22,24 @@ const threadsEmbedFixture = `<div class="OuterContainer OuterContainerFollowButt
 <div class="QuotePostContainer"><video><source src="{{BASE}}/quoted.mp4"></video></div>
 <div class="PostDateContainer">Oct 15</div></div>`
 
+// threadsOwnPostFixture is threadsEmbedFixture without the parent block.
+var threadsOwnPostFixture = threadsEmbedFixture[strings.Index(threadsEmbedFixture, "\n<div class=\"OuterContainer OuterContainerFull"):]
+
+// threadsReplyEmbedFixture mirrors a real reply embed: the parent block has an
+// avatar, a topic tag after the author, its own text, a photo, a quoted post
+// and a date row; the reply's own block follows.
+const threadsReplyEmbedFixture = `<div class="OuterContainer"><div class="AvatarContainer"><img class="img" src="{{BASE}}/pavatar-t51.82787-19.jpg"></div>
+<div class="HeaderContainer"><a href="https://www.threads.com/&#064;asker_1" class="HeaderLink"><span>asker_1</span></a><a href="https://www.threads.com/search?q=gifts" class="HeaderLink"><span>gifts</span></a></div>
+<div class="BodyContainerParent BodyContainer"><span class="TextContentContainer"><span class="BodyTextContainer"><span>Need gifts &lt;ideas&gt;
+for the family??</span></span></span>
+<div class="MediaContainer"><img class="img" src="{{BASE}}/pphoto-t51.82787-15.jpg"></div>
+<div class="QuotePostContainer"><img class="img" src="{{BASE}}/pquoted-t51.82787-15.jpg"></div>
+<div class="PostDateContainer"><span class="Timestamp">Dec 6</span></div></div></div>
+<div class="OuterContainer OuterContainerFull"><a href="https://www.threads.com/&#064;shop.ua" class="HeaderLink"><span>shop.ua</span></a>
+<div class="BodyContainerNoThreadLine"><span class="BodyTextContainer"><span>You have not seen this</span></span>
+<div class="MediaContainer"><video><source src="{{BASE}}/own.mp4"></video><img class="img" src="{{BASE}}/own-t51.82787-15.jpg"></div>
+<div class="PostDateContainer">Dec 7</div></div></div>`
+
 const threadsTextFixture = `<div class="OuterContainer OuterContainerFull"><a class="HeaderLink"><span>writer</span></a>
 <span class="BodyTextContainer"><span>only &lt;text&gt;</span></span><div class="PostDateContainer"></div></div>`
 
@@ -68,7 +86,7 @@ func newTestThreadsExtractor(t *testing.T, server *httptest.Server) *ThreadsExtr
 
 func TestThreadsEmbedReadsTheOwnPostInOrderWithoutQuotedMedia(t *testing.T) {
 	var requested []string
-	server := serveThreads(t, threadsEmbedFixture, &requested)
+	server := serveThreads(t, threadsOwnPostFixture, &requested)
 
 	media, err := newTestThreadsExtractor(t, server).ExtractEmbed(context.Background(), "https://www.threads.com/@fox.com/post/CODE123?xmt=1")
 
@@ -235,7 +253,7 @@ func TestThreadsEmbedResolvesShareLinks(t *testing.T) {
 
 	media, err := newTestThreadsExtractor(t, server).ExtractEmbed(context.Background(), "https://www.threads.com/share/BAV_IiebyI/")
 
-	if (err != nil) || (len(media) != 3) || (strings.Contains(strings.Join(requested, " "), "/@fox.com/post/CODE123/embed") == false) {
+	if (err != nil) || (len(media) != 4) || (strings.Contains(strings.Join(requested, " "), "/@fox.com/post/CODE123/embed") == false) {
 		t.Fatalf("expected the share link resolved to the post, got %v %v", requested, err)
 	}
 }
@@ -449,5 +467,159 @@ func TestThreadsChainKeepsThePostOutcomeOfTheEmbed(t *testing.T) {
 				t.Fatalf("got %v, want unavailable=%v", err, c.wantUnavailable)
 			}
 		})
+	}
+}
+
+func TestThreadsEmbedReplyShowsTheParentFirst(t *testing.T) {
+	var requested []string
+	server := serveThreads(t, threadsReplyEmbedFixture, &requested)
+
+	media, err := newTestThreadsExtractor(t, server).ExtractEmbed(context.Background(), "https://www.threads.com/@shop.ua/post/CODE123")
+
+	if (err != nil) || (len(media) != 3) {
+		t.Fatalf("expected the parent photo and 2 own items, got %d %v", len(media), err)
+	}
+
+	if (media[0].Type != MediaTypePhoto) || (media[1].Type != MediaTypeVideo) || (media[2].Type != MediaTypePhoto) {
+		t.Fatalf("unexpected order: %s %s %s", media[0].Type, media[1].Type, media[2].Type)
+	}
+
+	authorLine := `🧵 <a href="https://www.threads.com/@shop.ua">@shop.ua</a>`
+	replyLine := `↩️ Replying to <a href="https://www.threads.com/@asker_1">@asker_1</a>`
+	quote := "<blockquote>Need gifts &lt;ideas&gt;\nfor the family??</blockquote>"
+	want := fmt.Sprintf("%s\n\n%s\n%s\n\nYou have not seen this", authorLine, replyLine, quote)
+
+	if strings.HasPrefix(media[0].Caption, want) == false {
+		t.Fatalf("unexpected caption: %q", media[0].Caption)
+	}
+
+	joined := strings.Join(requested, " ")
+	isParentPhotoFirst := strings.Index(joined, "/pphoto-") < strings.Index(joined, "/own.mp4")
+
+	if (strings.Contains(joined, "pquoted") == true) || (strings.Contains(joined, "pavatar") == true) || (isParentPhotoFirst == true) {
+		t.Fatalf("must download the own media first and skip quoted/avatar images: %v", requested)
+	}
+}
+
+func TestThreadsEmbedOwnPostIsBoundedFromTheParent(t *testing.T) {
+	post, err := parseThreadsEmbed(strings.ReplaceAll(threadsEmbedFixture, "{{BASE}}", "https://cdn.example"))
+
+	if (err != nil) || (post.Parent == nil) {
+		t.Fatalf("expected a parent, got %+v %v", post, err)
+	}
+
+	isParentOK := (post.Parent.Author == "parent.user") && (post.Parent.Text == "parent text") && (len(post.Parent.Media) == 1)
+
+	if (isParentOK == false) || (len(post.Media) != 3) || (post.Author != "fox.com") {
+		t.Fatalf("parent %+v, own media %d, author %q", *post.Parent, len(post.Media), post.Author)
+	}
+}
+
+func TestThreadsEmbedWithoutParentHasNoParent(t *testing.T) {
+	post, err := parseThreadsEmbed(threadsTextFixture)
+
+	if (err != nil) || (post.Parent != nil) {
+		t.Fatalf("expected no parent, got %+v %v", post.Parent, err)
+	}
+}
+
+func TestThreadsEmbedEmptyParentIsDropped(t *testing.T) {
+	page := `<div class="OuterContainer"><a class="HeaderLink"><span>ghost</span></a><div class="PostDateContainer"></div></div>` + threadsTextFixture
+
+	post, err := parseThreadsEmbed(page)
+
+	if (err != nil) || (post.Parent != nil) {
+		t.Fatalf("a parent without text or media must be dropped, got %+v %v", post.Parent, err)
+	}
+}
+
+func TestThreadsEmbedEmptyReplyIsStillEmpty(t *testing.T) {
+	parent := `<div class="OuterContainer"><a class="HeaderLink"><span>asker</span></a>
+<span class="BodyTextContainer"><span>question</span></span><div class="QuotePostContainer"><span>q</span></div></div>`
+
+	_, err := parseThreadsEmbed(parent + threadsEmptyEmbedFixture)
+
+	if errors.Is(err, errThreadsPostEmpty) == false {
+		t.Fatalf("an empty own block must stay errThreadsPostEmpty (a parent's quote is not the post's), got %v", err)
+	}
+}
+
+func TestThreadsEmbedTextReplyToAPhotoPostSendsThePhoto(t *testing.T) {
+	page := `<div class="OuterContainer"><a class="HeaderLink"><span>asker</span></a>
+<div class="MediaContainer"><img class="img" src="{{BASE}}/pphoto-t51.82787-15.jpg"></div><div class="PostDateContainer"></div></div>` + threadsTextFixture
+	var requested []string
+	server := serveThreads(t, page, &requested)
+
+	media, err := newTestThreadsExtractor(t, server).ExtractEmbed(context.Background(), "https://www.threads.com/@writer/post/ABCDEF1")
+
+	if (err != nil) || (len(media) != 1) || (media[0].Type != MediaTypePhoto) {
+		t.Fatalf("expected the parent photo, got %+v %v", media, err)
+	}
+
+	isCaptionOK := strings.Contains(media[0].Caption, "↩️ Replying to") && strings.Contains(media[0].Caption, "only &lt;text&gt;") && (strings.Contains(media[0].Caption, "<blockquote>") == false)
+
+	if (isCaptionOK == false) || (strings.Contains(media[0].Caption, "View the original") == false) {
+		t.Fatalf("unexpected caption: %q", media[0].Caption)
+	}
+}
+
+func TestThreadsEmbedTextReplyKeepsTextWhenTheParentPhotoFails(t *testing.T) {
+	page := `<div class="OuterContainer"><a class="HeaderLink"><span>asker</span></a>
+<div class="MediaContainer"><img class="img" src="http://127.0.0.1:1/pphoto-t51.82787-15.jpg"></div><div class="PostDateContainer"></div></div>` + threadsTextFixture
+	var requested []string
+	server := serveThreads(t, page, &requested)
+
+	media, err := newTestThreadsExtractor(t, server).ExtractEmbed(context.Background(), "https://www.threads.com/@writer/post/ABCDEF1")
+
+	if (err != nil) || (len(media) != 1) || (media[0].Type != MediaTypeText) || (strings.Contains(media[0].Caption, "↩️ Replying to") == false) {
+		t.Fatalf("expected the reply as text, got %+v %v", media, err)
+	}
+}
+
+func TestThreadsReplyCaptionFitsTheLimitAndKeepsTheReplyText(t *testing.T) {
+	url := "https://www.threads.com/@writer/post/ABCDEF1"
+	parent := &threadsPost{Author: "asker", Text: strings.Repeat("q & a ", 300)}
+	post := threadsPost{Author: "writer", Text: "short answer <3", Parent: parent}
+	media := []*MediaInfo{{Type: MediaTypePhoto, Filename: "x.jpg", Caption: threadsCaption(post, 0, url)}}
+	appendOriginalURL(media, url)
+	caption := media[0].Caption
+
+	if (len(caption) > TelegramCaptionLimitBytes) || (strings.Contains(caption, "View the original") == false) {
+		t.Fatalf("caption is %d bytes or lost its link", len(caption))
+	}
+
+	isBalanced := (strings.Count(caption, "<blockquote>") == 1) && (strings.Count(caption, "</blockquote>") == 1)
+
+	if (isBalanced == false) || (strings.Contains(caption, "short answer &lt;3") == false) || (strings.Contains(caption, "…</blockquote>") == false) {
+		t.Fatalf("expected a cut parent quote and the whole reply: %q", caption)
+	}
+
+	if strings.Count(caption, "&") != strings.Count(caption, "&amp;")+strings.Count(caption, "&lt;") {
+		t.Fatalf("an escaped entity was split: %q", caption)
+	}
+}
+
+func TestThreadsReplyCaptionLeavesTheParentAShareOfALongReply(t *testing.T) {
+	url := "https://www.threads.com/@writer/post/ABCDEF1"
+	parent := &threadsPost{Author: "asker", Text: strings.Repeat("question ", 100)}
+	post := threadsPost{Author: "writer", Text: strings.Repeat("answer ", 400), Parent: parent}
+	media := []*MediaInfo{{Type: MediaTypePhoto, Filename: "x.jpg", Caption: threadsCaption(post, 0, url)}}
+	appendOriginalURL(media, url)
+	caption := media[0].Caption
+	quote := caption[strings.Index(caption, "<blockquote>"):strings.Index(caption, "</blockquote>")]
+
+	if (len(caption) > TelegramCaptionLimitBytes) || (len(quote) < threadsParentMinText/2) || (strings.HasSuffix(caption, "...") == true) {
+		t.Fatalf("caption %d bytes, quote %d bytes: %q", len(caption), len(quote), caption)
+	}
+}
+
+func TestThreadsTextReplyFitsTheTextCap(t *testing.T) {
+	parent := &threadsPost{Author: "asker", Text: strings.Repeat("q ", 3000)}
+	post := threadsPost{Author: "writer", Text: strings.Repeat("a ", 3000), Parent: parent}
+
+	caption := threadsCaption(post, threadsMaxText, "https://www.threads.com/@writer/post/ABCDEF1")
+
+	if (len(caption) > threadsMaxText) || (strings.Contains(caption, "</blockquote>") == false) {
+		t.Fatalf("text reply is %d bytes: %q", len(caption), caption[:200])
 	}
 }

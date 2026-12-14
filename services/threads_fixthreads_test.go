@@ -18,7 +18,7 @@ const fixthreadsPostEmbed = `<html><head><meta property="og:title" content="@fox
 <script id="discord:component-embed" type="application/json">{"component":{"type":17,"components":[
 {"type":9,"components":[
 {"type":10,"content":"### [@fox.com](https://www.threads.com/@fox.com)"},
-{"type":10,"content":"-# ↩️ Replying to **[@parent](https://www.threads.com/@parent)**\n> parent text"},
+{"type":10,"content":"-# ↩️ Replying to **[@parent.one](https://www.threads.com/@parent.one/post/PARENT1)**\n> parent \\*text\\* [@zuck](https://www.threads.com/@zuck)\n>\n> line two"},
 {"type":10,"content":"Hi [@zuck](https://www.threads.com/@zuck) \\*bold\\* a\\_b \\[x\\] [#tag](https://www.threads.com/search?q=tag&serp_type=tags)\nline two"}],
 "accessory":{"type":11,"media":{"url":"{{BASE}}/m/{{CODE}}/a.jpg"}}},
 {"type":14,"divider":false,"spacing":2},
@@ -114,6 +114,12 @@ func TestFixthreadsPageGivesAuthorPlainTextAndOwnMediaInOrder(t *testing.T) {
 		t.Errorf("text %q", post.Text)
 	}
 
+	isParentOK := (post.Parent != nil) && (post.Parent.Author == "parent.one") && (post.Parent.Text == "parent *text* @zuck\n\nline two")
+
+	if isParentOK == false {
+		t.Errorf("parent %+v", post.Parent)
+	}
+
 	isOwnMedia := (len(post.Media) == 2) && (post.Media[0].Type == MediaTypePhoto) && (post.Media[1].Type == MediaTypeVideo)
 
 	if (isOwnMedia == false) || (strings.HasSuffix(post.Media[1].URL, "/m/CODE123/1.mp4") == false) {
@@ -173,7 +179,9 @@ func TestFixthreadsDownloadsTheOwnMediaWithTheCaption(t *testing.T) {
 
 	content, _ := os.ReadFile(media[0].Filename)
 
-	if (string(content) != "media-bytes") || (strings.Contains(media[0].Caption, "Hi @zuck") == false) {
+	isReplyCaption := strings.Contains(media[0].Caption, "↩️ Replying to") && strings.Contains(media[0].Caption, "<blockquote>parent *text* @zuck")
+
+	if (string(content) != "media-bytes") || (strings.Contains(media[0].Caption, "Hi @zuck") == false) || (isReplyCaption == false) {
 		t.Errorf("file %q, caption %q", content, media[0].Caption)
 	}
 
@@ -448,5 +456,13 @@ func TestProbeFixthreadsOutcomes(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestFixthreadsPostWithoutReplyHasNoParent(t *testing.T) {
+	post, err := parseFixthreadsPage(fixthreadsQuoteOnlyEmbed, "")
+
+	if (post.Parent != nil) || (errors.Is(err, errThreadsPostQuoteOnly) == false) {
+		t.Fatalf("expected no parent, got %+v %v", post.Parent, err)
 	}
 }

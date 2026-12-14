@@ -385,3 +385,14 @@ func TestMinimalCaptionKeepsTheQuotaNoteOfAShort(t *testing.T) {
 		t.Fatalf("expected the first line and the quota note, got %q", got)
 	}
 }
+
+func TestMinimalCaptionOfAThreadsReplyKeepsOnlyTheReplyAuthor(t *testing.T) {
+	author := `🧵 <a href="https://www.threads.com/@shop.ua">@shop.ua</a>`
+	reply := &services.MediaInfo{Caption: author + "\n\n↩️ Replying to <a href=\"https://www.threads.com/@asker\">@asker</a>\n<blockquote>@x hi\nmore</blockquote>\n\nanswer"}
+
+	got := minimalCaption(reply, services.ThreadsPlatform)
+
+	if got != author {
+		t.Fatalf("expected only the reply's author line, got %q", got)
+	}
+}
