@@ -304,6 +304,7 @@ const threadsTextVxFixture = `<meta name="twitter:creator" content="@zuck"><meta
 func TestThreadsCallsReachTheTracker(t *testing.T) {
 	unavailableEmbed := vxredditFixture(t, "threads_embed_unavailable.html")
 	loginMirror := vxredditFixture(t, "threads_vx_login.html")
+	hiddenMirror := vxredditFixture(t, "threads_vx_hidden.html")
 	cases := []struct {
 		name        string
 		service     string
@@ -324,6 +325,7 @@ func TestThreadsCallsReachTheTracker(t *testing.T) {
 		{"mirror without tags is wrong content", vxthreadsServiceName, http.StatusOK, "<html></html>", serviceOutcomeFailure, ServiceErrorWrongContent},
 		{"mirror post is a success", vxthreadsServiceName, http.StatusOK, threadsTextVxFixture, serviceOutcomeSuccess, ""},
 		{"mirror login page is wrong content", vxthreadsServiceName, http.StatusOK, loginMirror, serviceOutcomeFailure, ServiceErrorWrongContent},
+		{"mirror placeholder of a hidden post is not counted", vxthreadsServiceName, http.StatusOK, hiddenMirror, serviceOutcomeNone, ""},
 	}
 
 	for _, c := range cases {
@@ -379,5 +381,26 @@ func TestThreadsVxthreadsLoginPageIsNotAPost(t *testing.T) {
 
 	if errors.Is(err, errThreadsVxLoginPage) == false {
 		t.Fatalf("got %v", err)
+	}
+}
+
+func TestThreadsVxthreadsPlaceholderOfAHiddenPostIsUnavailable(t *testing.T) {
+	page := vxredditFixture(t, "threads_vx_hidden.html")
+
+	_, err := parseThreadsVxPage(page)
+
+	if errors.Is(err, errThreadsPostUnavailable) == false {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestThreadsVxthreadsPlaceholderIsNotACaption(t *testing.T) {
+	page := `<meta name="twitter:creator" content="@zuck"><meta property="og:description" content="View this post on Threads.">
+<meta property="og:image" content="https://cdn.example/a-t51.2-15.jpg">`
+
+	post, err := parseThreadsVxPage(page)
+
+	if (err != nil) || (post.Text != "") || (len(post.Media) != 1) {
+		t.Fatalf("got %+v, %v", post, err)
 	}
 }

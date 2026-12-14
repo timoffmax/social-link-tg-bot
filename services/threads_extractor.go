@@ -63,6 +63,10 @@ const (
 	// threadsEmbedErrorMarker is Meta's "Thread not available" block, shown
 	// for a deleted, private or mistyped post.
 	threadsEmbedErrorMarker = `class="EmbedError"`
+
+	// threadsVxPlaceholderText is the og:description Threads gives the mirror
+	// for a post it hides from logged-out viewers (no text, no media).
+	threadsVxPlaceholderText = "View this post on Threads."
 )
 
 var (
@@ -530,8 +534,29 @@ func parseThreadsVxPage(page string) (threadsPost, error) {
 	}
 
 	result.Media = dropThreadsPoster(result.Media, result.Poster)
+	result, err = dropThreadsVxPlaceholder(result, err)
 
 	return result, err
+}
+
+// dropThreadsVxPlaceholder removes Threads' placeholder text, which the mirror
+// shows for a post hidden from logged-out viewers; with no media left, the
+// post is unavailable.
+func dropThreadsVxPlaceholder(post threadsPost, err error) (threadsPost, error) {
+	result := post
+	resultErr := err
+	isPlaceholder := (post.Text == threadsVxPlaceholderText)
+	isHidden := (isPlaceholder == true) && (len(post.Media) == 0) && (err == nil)
+
+	if isPlaceholder == true {
+		result.Text = ""
+	}
+
+	if isHidden == true {
+		resultErr = errThreadsPostUnavailable
+	}
+
+	return result, resultErr
 }
 
 // dropThreadsPoster removes the video's poster from the photos: when the
