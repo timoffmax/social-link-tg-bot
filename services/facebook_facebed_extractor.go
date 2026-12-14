@@ -50,6 +50,11 @@ const (
 	facebookMediaDomain  = "fbcdn.net"
 	facebookMediaScheme  = "https"
 
+	// facebookStaticHostPrefix and facebookStaticAssetPath locate Facebook's
+	// own site assets (static.xx.fbcdn.net/rsrc.php/...), never a post photo.
+	facebookStaticHostPrefix = "static."
+	facebookStaticAssetPath  = "/rsrc.php/"
+
 	// facebookOpaqueIDPrefix starts the encoded post ids (pfbid...) that
 	// facebed answers with the numeric id, so they can't be matched.
 	facebookOpaqueIDPrefix = "pfbid"
@@ -108,6 +113,11 @@ var (
 	// give: a video post, or a photo or video link answered without media.
 	// Left to the other methods.
 	errFacebedNoPhoto = errors.New("no photo on the facebed page")
+
+	// errFacebedProbePlaceholder marks a probe post facebed answers with
+	// Facebook's static placeholder image: the post is likely no longer
+	// public, not a facebed outage.
+	errFacebedProbePlaceholder = errors.New("facebed gave Facebook's placeholder image instead of the photo: the probe post is likely no longer public, replace facebedProbePostURL")
 
 	// errFacebedNoVideo marks a post link whose facebed page, read earlier in
 	// the chain, showed no video.
@@ -364,6 +374,10 @@ func (e *FacebookFacebedExtractor) checkHealth(ctx context.Context, postURL stri
 		err = fmt.Errorf("%w: no og:image on the page", errFacebedNoPhoto)
 	}
 
+	if (err == nil) && (isFacebookPlaceholderImage(post.Photos[0]) == true) {
+		err = fmt.Errorf("%w (%s)", errFacebedProbePlaceholder, post.Photos[0])
+	}
+
 	if err == nil {
 		photo, err = e.fetchMedia(ctx, post.Photos[0], io.Discard, facebedPhotoKind)
 	}
@@ -373,6 +387,23 @@ func (e *FacebookFacebedExtractor) checkHealth(ctx context.Context, postURL stri
 	}
 
 	return err
+}
+
+// isFacebookPlaceholderImage reports Facebook's static site assets
+// (static.*.fbcdn.net/rsrc.php/...), which facebed gives as og:image for a
+// post it can no longer read; a post photo is never one.
+func isFacebookPlaceholderImage(imageURL string) bool {
+	result := false
+	parsed, err := url.Parse(imageURL)
+
+	if err == nil {
+		host := strings.ToLower(parsed.Hostname())
+		isStaticHost := (strings.HasPrefix(host, facebookStaticHostPrefix) == true) && (hostMatchesDomain(host, facebookMediaDomain) == true)
+		isAsset := strings.HasPrefix(parsed.Path, facebookStaticAssetPath)
+		result = (isStaticHost == true) && (isAsset == true)
+	}
+
+	return result
 }
 
 // readPost asks facebed for the post and checks that the answer is about it.

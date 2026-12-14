@@ -31,6 +31,7 @@ const (
 	probeFacebedHost     = "www.facebed.com"
 	probeFacebedCDNHost  = "scontent.xx.fbcdn.net"
 	probeFacebedCDNPath  = "/v/t39.30808-6/probe_n.jpg"
+	probeFacebedPostPath = "/61560470154730/posts/" + facebedProbePostID
 
 	probeInstagramOrigin = "instagram.com"
 	probeTikTokOrigin    = "tiktok.com"
@@ -307,10 +308,10 @@ func probeVxredditVideoHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 // probeFacebedPhotoPage is facebed's answer for a public photo post.
-const probeFacebedPhotoPage = `<meta property="og:title" content="Ludus Magnus Studio"/>
+const probeFacebedPhotoPage = `<meta property="og:title" content="Recipes"/>
 <meta property="og:site_name" content="facebed by pi.kt
-⌚ 2026/10/17 17:52:06 UTC+07"/>
-<meta property="og:url" content="https://www.facebook.com/photo?fbid=1220500346751179"/>
+⌚ 2026/12/14 17:52:06 UTC+07"/>
+<meta property="og:url" content="https://www.facebook.com/61560470154730/posts/122230350002349005"/>
 <meta property="og:image" content="https://` + probeFacebedCDNHost + probeFacebedCDNPath + `?_nc_cat=1&amp;oe=1"/>`
 
 // probeFacebedLoginCard is facebed's answer for every post it cannot read.
@@ -808,7 +809,7 @@ func TestCheckRedirectorHealthProbesEveryService(t *testing.T) {
 		probeInstaFixHost + "/images/" + instaFixProbeShortcode + "/1",
 		"www." + probeKKTikTokHost + "/@i/video/" + kkTikTokProbeVideoID,
 		probeVxredditHost + vxredditProbePath,
-		probeFacebedHost + "/photo/",
+		probeFacebedHost + probeFacebedPostPath,
 		probeFacebedCDNHost + probeFacebedCDNPath,
 	}
 
@@ -824,7 +825,7 @@ func TestCheckRedirectorHealthProbesEveryService(t *testing.T) {
 }
 
 func TestProbeFacebedOutcomes(t *testing.T) {
-	pageTarget := probeFacebedHost + "/photo/"
+	pageTarget := probeFacebedHost + probeFacebedPostPath
 	imageTarget := probeFacebedCDNHost + probeFacebedCDNPath
 	cases := []struct {
 		name         string
@@ -845,7 +846,7 @@ func TestProbeFacebedOutcomes(t *testing.T) {
 		{
 			name: "another post",
 			pageHandler: func(w http.ResponseWriter, r *http.Request) {
-				page := strings.Replace(probeFacebedPhotoPage, facebedProbePhotoID, "1220500346751178", 1)
+				page := strings.Replace(probeFacebedPhotoPage, facebedProbePostID, "122230350002349004", 1)
 				probeWriteHTML(w, page)
 			},
 			wantFailure: true,
@@ -894,6 +895,16 @@ func TestProbeFacebedOutcomes(t *testing.T) {
 			},
 			wantFailure: true,
 			wantTargets: []string{pageTarget, imageTarget},
+		},
+		{
+			name: "Facebook placeholder image",
+			pageHandler: func(w http.ResponseWriter, r *http.Request) {
+				placeholder := "https://static.xx.fbcdn.net/rsrc.php/yk/r/Huwg88lmL14.webp"
+				page := strings.Replace(probeFacebedPhotoPage, "https://"+probeFacebedCDNHost+probeFacebedCDNPath, placeholder, 1)
+				probeWriteHTML(w, page)
+			},
+			wantFailure: true,
+			wantTargets: []string{pageTarget},
 		},
 		{
 			name: "photo off the CDN",

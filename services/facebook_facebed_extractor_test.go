@@ -1278,3 +1278,18 @@ func TestFacebookChainFailsWhenNothingIsFound(t *testing.T) {
 		t.Fatalf("want a failure after yt-dlp, got %d item(s), %d yt-dlp run(s), %v", len(media), calls, err)
 	}
 }
+
+func TestFacebookPlaceholderImageIsOnlyAStaticAsset(t *testing.T) {
+	cases := map[string]bool{
+		"https://static.xx.fbcdn.net/rsrc.php/yk/r/Huwg88lmL14.webp":         true,
+		"https://static.xx.fbcdn.net/images/emoji.php/v9/t4c/1/16/1f600.png": false,
+		"https://scontent.xx.fbcdn.net/v/t39.30808-6/a_n.jpg":                false,
+		"https://static.evil.example.com/rsrc.php/a.webp":                    false,
+	}
+
+	for imageURL, want := range cases {
+		if got := isFacebookPlaceholderImage(imageURL); got != want {
+			t.Errorf("%s: got %v, want %v", imageURL, got, want)
+		}
+	}
+}

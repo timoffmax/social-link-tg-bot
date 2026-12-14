@@ -65,13 +65,13 @@ func CheckRedirectorHealth() {
 	RefreshApifyUsage()
 }
 
-// facebedProbePhotoID is a known-stable public photo (Ludus Magnus Studio,
-// from facebed's own coverage list). Replace it if it is deleted: the probe
-// then gets the login card and raises a false outage alert.
-const facebedProbePhotoID = "1220500346751179"
+// facebedProbePostID is a public photo post. Replace it if it is deleted: the
+// probe then gets the login card or Facebook's placeholder image and raises a
+// false outage alert that names the probe post.
+const facebedProbePostID = "122230350002349005"
 
-// facebedProbePostURL is the Facebook link of the probe photo.
-const facebedProbePostURL = "https://www.facebook.com/photo/?fbid=" + facebedProbePhotoID
+// facebedProbePostURL is the Facebook link of the probe post.
+const facebedProbePostURL = "https://www.facebook.com/61560470154730/posts/" + facebedProbePostID
 
 // probeFacebed checks that facebed still reads a known public photo the way
 // a user's link is read (HTTP 200, facebed's site name, the requested post,
