@@ -1,9 +1,10 @@
 package services
 
-// Periodic health probes for the kk redirector services, so an outage is
-// noticed (and the admin alerted) even when there is no user traffic. Both
-// domains are the same DigitalOcean app behind Cloudflare, but they are probed
-// separately in case only one platform's resolution breaks.
+// Periodic health probes for the kk redirector services and the InstaFix
+// mirror, so an outage is noticed (and the admin alerted) even when there is
+// no user traffic. Both kk domains are the same DigitalOcean app behind
+// Cloudflare, but they are probed separately in case only one platform's
+// resolution breaks.
 //
 // Probes use their own outage-tracker keys ("<service>-probe"): a probe
 // success must never reset failure counts accumulated from real user traffic,
@@ -25,10 +26,11 @@ import (
 // raises a false outage alert — replace the shortcode/ID in that case.
 const (
 	kkInstagramProbeShortcode = "DZW7SUjgcH0"
+	instaFixProbeShortcode    = "DgsOjUViDC5"
 	kkTikTokProbeVideoID      = "7633407742224469268"
 )
 
-// CheckRedirectorHealth probes each kk redirector, vxreddit, facebed and the
+// CheckRedirectorHealth probes each kk redirector, InstaFix, vxreddit, facebed and the
 // home relay (when configured) once and feeds the shared outage tracker, so
 // repeated probe failures alert the admin and a later success sends a
 // recovery notice. It also reads the free
@@ -38,6 +40,14 @@ func CheckRedirectorHealth() {
 		kkInstagramProbeKey,
 		fmt.Sprintf("https://%s/reel/%s/", config.GetKKInstagramHost(), kkInstagramProbeShortcode),
 		config.GetKKInstagramHost(),
+		"instagram.com",
+	)
+
+	// The first slide of a public carousel: a 302 to the Instagram CDN.
+	probeRedirector(
+		instaFixProbeKey,
+		fmt.Sprintf("https://%s/images/%s/1", config.GetInstaFixHost(), instaFixProbeShortcode),
+		config.GetInstaFixHost(),
 		"instagram.com",
 	)
 

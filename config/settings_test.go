@@ -94,6 +94,7 @@ func getterCases() []getterCase {
 		{settings.KeyPlatformThreadsEnabled, "ENABLE_THREADS", boolEnvValues, asAny(IsThreadsEnabled), asAny(headIsThreadsEnabled)},
 		{settings.KeyInstagramFixedLinkService, "INSTAGRAM_SERVICE", serviceEnvValues, asAny(GetInstagramService), asAny(headGetInstagramService)},
 		{settings.KeyServiceKKInstagramHost, "KKINSTAGRAM_HOST", hostEnvValues, asAny(GetKKInstagramHost), asAny(headGetKKInstagramHost)},
+		{settings.KeyServiceInstaFixHost, "INSTAFIX_HOST", hostEnvValues, asAny(GetInstaFixHost), asAny(headGetInstaFixHost)},
 		{settings.KeyServiceKKTikTokHost, "KKTIKTOK_HOST", hostEnvValues, asAny(GetKKTikTokHost), asAny(headGetKKTikTokHost)},
 		{settings.KeyServiceVxredditHost, "VXREDDIT_HOST", hostEnvValues, asAny(GetVxredditHost), asAny(headGetVxredditHost)},
 		{settings.KeyServiceFacebedHost, "FACEBED_HOST", hostEnvValues, asAny(GetFacebedHost), asAny(headGetFacebedHost)},

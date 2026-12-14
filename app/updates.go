@@ -444,17 +444,21 @@ func processMediaDownload(url string, origChat *response.TgChat, origMessage *re
 	isPrivate := (chatTypePrivate == origChat.Type)
 	userID := int64(origMessage.From.Id)
 	requester := services.DownloadRequester{ChatID: origChat.Id, UserID: userID, IsPrivate: isPrivate}
-	mediaInfos, err := downloader.DownloadMedia(url, requester)
+	background := context.Background()
+	// An Instagram /share/ link is resolved once, so the chain and the gated and
+	// reel-video steps all get the post URL.
+	mediaURL := services.ResolveInstagramShareURL(background, url)
+	mediaInfos, err := downloader.DownloadMedia(mediaURL, requester)
 
 	// An Instagram post gated by its author may still be fetched through the
 	// paid provider, within the special-download limit.
 	if err != nil {
-		mediaInfos, err = downloader.FetchGatedPost(url, err, requester)
+		mediaInfos, err = downloader.FetchGatedPost(mediaURL, err, requester)
 	}
 
 	// So may the video of a reel the free methods got only the cover of.
 	if err == nil {
-		reelMedia, reelDenial := downloader.FetchReelVideo(url, mediaInfos, requester)
+		reelMedia, reelDenial := downloader.FetchReelVideo(mediaURL, mediaInfos, requester)
 		appendReelDenialNote(reelMedia, reelDenial)
 		mediaInfos = reelMedia
 	}

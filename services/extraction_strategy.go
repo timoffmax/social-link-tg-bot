@@ -6,11 +6,19 @@ import (
 	"strings"
 )
 
-// instagramExtractionMethods builds the ordered Instagram method chain: the
-// free IP-robust kkinstagram redirector, then the OG-thumbnail preview as a
-// last resort. Methods run sequentially.
-func instagramExtractionMethods() []ExtractionMethod {
-	return []ExtractionMethod{MethodKKInstagram, MethodInstagramOG}
+// instagramExtractionMethods builds the ordered Instagram method chain: for
+// /p/ posts the InstaFix mirror (every carousel slide) first, then the free
+// IP-robust kkinstagram redirector (first item only), then the OG-thumbnail
+// preview as a last resort. Methods run sequentially.
+func instagramExtractionMethods(url string) []ExtractionMethod {
+	result := []ExtractionMethod{MethodKKInstagram, MethodInstagramOG}
+	postType, _ := instagramPostPath(url)
+
+	if instagramPostTypePost == postType {
+		result = []ExtractionMethod{MethodInstaFix, MethodKKInstagram, MethodInstagramOG}
+	}
+
+	return result
 }
 
 // threadsExtractionStrategy reads the post from Meta's embed (every item, in
@@ -104,6 +112,7 @@ const (
 	MethodStoriesHiker
 	MethodFacebookFacebedVideo
 	MethodYouTubeRelay
+	MethodInstaFix
 )
 
 // ExtractionStrategy defines the order of methods to try for a platform
@@ -133,7 +142,8 @@ func GetExtractionStrategy(url string) *ExtractionStrategy {
 
 // getPlatformExtractionStrategy returns the strategy of the other platforms.
 func getPlatformExtractionStrategy(url string) *ExtractionStrategy {
-	// Instagram: Apify for stories, kkinstagram then the OG preview for the rest.
+	// Instagram: Apify for stories; InstaFix (posts only), kkinstagram, then the
+	// OG preview for the rest.
 	// Also accept preview-service URLs so forwarded preview links are still processed.
 	if IsInstagramLikeURL(url) {
 		if !config.IsInstagramEnabled() {
@@ -157,10 +167,10 @@ func getPlatformExtractionStrategy(url string) *ExtractionStrategy {
 			}
 		}
 
-		// Instagram posts, reels and other content: kkinstagram, then OG preview.
+		// Instagram posts, reels and other content: see instagramExtractionMethods.
 		return &ExtractionStrategy{
 			Platform:   "instagram",
-			Methods:    instagramExtractionMethods(),
+			Methods:    instagramExtractionMethods(url),
 			Sequential: true,
 		}
 	}
@@ -350,6 +360,8 @@ func (es *ExtractionStrategy) LogStrategy() {
 			methodNames[i] = "facebed-video"
 		case MethodYouTubeRelay:
 			methodNames[i] = "youtube-relay"
+		case MethodInstaFix:
+			methodNames[i] = "instafix"
 		default:
 			methodNames[i] = "unknown"
 		}

@@ -174,7 +174,7 @@ func (sc *StartupChecker) printPlatformSupport() {
 	}{
 		{
 			Name:      "📷 Instagram",
-			Supported: []string{"Posts and Reels (kkinstagram, page preview)", "Restricted posts, login-only reels and Stories (special downloads, monthly limit)"},
+			Supported: []string{"Posts with every carousel slide (InstaFix, kkinstagram, page preview)", "Reels (kkinstagram, page preview)", "Restricted posts, login-only reels and Stories (special downloads, monthly limit)"},
 			FixedLink: instagramFixedLink,
 		},
 		{

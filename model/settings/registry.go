@@ -24,6 +24,7 @@ var registry = []Setting{
 		Impact:   "The domain of the Instagram link the bot sends when it can not download a post.",
 	},
 	hostSetting(KeyServiceKKInstagramHost, "KKINSTAGRAM_HOST", "kkinstagram.com", "kkinstagram host"),
+	hostSetting(KeyServiceInstaFixHost, "INSTAFIX_HOST", "uuinstagram.com", "InstaFix host"),
 	hostSetting(KeyServiceKKTikTokHost, "KKTIKTOK_HOST", "kktiktok.com", "kktiktok host"),
 	hostSetting(KeyServiceVxredditHost, "VXREDDIT_HOST", "vxreddit.com", "vxreddit host"),
 	hostSetting(KeyServiceFacebedHost, "FACEBED_HOST", "www.facebed.com", "facebed host"),

@@ -87,6 +87,15 @@ func headGetKKInstagramHost() string {
 	return host
 }
 
+func headGetInstaFixHost() string {
+	host := strings.TrimSpace(os.Getenv("INSTAFIX_HOST"))
+	if host == "" {
+		return "uuinstagram.com"
+	}
+
+	return host
+}
+
 func headGetKKTikTokHost() string {
 	host := strings.TrimSpace(os.Getenv("KKTIKTOK_HOST"))
 	if host == "" {

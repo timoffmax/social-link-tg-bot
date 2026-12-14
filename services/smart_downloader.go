@@ -17,6 +17,7 @@ import (
 type SmartDownloader struct {
 	ytdlp        *YtDlpDownloader
 	browser      *UniversalBrowserExtractor
+	instafix     *InstagramInstaFixExtractor
 	kk           *InstagramKKInstagramExtractor
 	instagramOG  *InstagramOGExtractor
 	redditVx     *RedditVxredditExtractor
@@ -82,6 +83,7 @@ func NewSmartDownloader() *SmartDownloader {
 	return &SmartDownloader{
 		ytdlp:        NewYtDlpDownloader(),
 		browser:      NewUniversalBrowserExtractor(workingDir, tempDir),
+		instafix:     NewInstagramInstaFixExtractor(tempDir),
 		kk:           NewInstagramKKInstagramExtractor(tempDir),
 		instagramOG:  NewInstagramOGExtractor(tempDir),
 		redditVx:     NewRedditVxredditExtractor(tempDir),
@@ -483,6 +485,11 @@ func (sd *SmartDownloader) executeStrategy(
 
 	case MethodRedditVxreddit:
 		mediaInfos, err := sd.runExtractorMethod(ctx, strategy, mediaURL, "vxreddit", sd.redditVx.ExtractMedia, overallStart, methodStartTime)
+
+		return mediaInfos, err
+
+	case MethodInstaFix:
+		mediaInfos, err := sd.runExtractorMethod(ctx, strategy, mediaURL, "instafix", sd.instafix.ExtractMedia, overallStart, methodStartTime)
 
 		return mediaInfos, err
 

@@ -122,6 +122,7 @@ const (
 	KeyPlatformThreadsEnabled    = "platform.threads.enabled"
 	KeyInstagramFixedLinkService = "platform.instagram.fixed_link_service"
 	KeyServiceKKInstagramHost    = "service.kkinstagram.host"
+	KeyServiceInstaFixHost       = "service.instafix.host"
 	KeyServiceKKTikTokHost       = "service.kktiktok.host"
 	KeyServiceVxredditHost       = "service.vxreddit.host"
 	KeyServiceFacebedHost        = "service.facebed.host"

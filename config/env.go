@@ -240,6 +240,24 @@ func getKKInstagramHostFromEnv() string {
 	return host
 }
 
+// GetInstaFixHost returns the InstaFix mirror host whose /images/{shortcode}/{n}
+// path 302-redirects to each carousel slide on the Instagram CDN.
+func GetInstaFixHost() string {
+	result := serviceInstaFixHostSetting.value()
+
+	return result
+}
+
+func getInstaFixHostFromEnv() string {
+	result := strings.TrimSpace(os.Getenv("INSTAFIX_HOST"))
+
+	if result == "" {
+		result = "uuinstagram.com"
+	}
+
+	return result
+}
+
 // GetKKTikTokHost returns the kktiktok-style redirector host used to resolve
 // TikTok videos via a 302 to the TikTok CDN.
 func GetKKTikTokHost() string {

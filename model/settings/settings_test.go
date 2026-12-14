@@ -15,7 +15,7 @@ var mvpKeys = []string{
 	KeyInstagramFixedLinkService, KeyApifyMonthlyBudgetUsd, KeyHikerMonthlyBudgetUsd, KeyHikerPricePerRequestUsd, KeyInstagramProviderOrder,
 	KeyHikerLowBalanceRequests, KeyGatedGlobalMonthlyCap, KeyGatedUserMonthlyAllowance, KeyGatedChatMonthlyCap,
 	KeyStarsEnabled, KeyDefaultDailyMediaLimit, KeyServiceKKInstagramHost, KeyServiceKKTikTokHost,
-	KeyServiceVxredditHost, KeyServiceFacebedHost,
+	KeyServiceVxredditHost, KeyServiceFacebedHost, KeyServiceInstaFixHost,
 }
 
 func mustLookup(t *testing.T, key string) Setting {

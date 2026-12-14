@@ -149,7 +149,7 @@ func monthlyLimitText(limit int) string {
 
 // startFreeTitleText opens the section on what comes without restrictions.
 const startFreeTitleText = `🔓 <b>Free, no monthly limit</b>
-Public posts on every platform above. Instagram carousels come with their first item.
+Public posts on every platform above. Instagram carousels come with every slide, or with the first one when the carousel service is down.
 `
 
 // Daily limit lines of the free section; %d is the default daily limit.

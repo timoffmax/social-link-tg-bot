@@ -25,6 +25,7 @@ import (
 // dials the local test server for every request, whatever hostname it names.
 const (
 	probeKKInstagramHost = "kkinstagram.com"
+	probeInstaFixHost    = "uuinstagram.com"
 	probeKKTikTokHost    = "kktiktok.com"
 	probeVxredditHost    = "vxreddit.com"
 	probeFacebedHost     = "www.facebed.com"
@@ -49,6 +50,7 @@ const (
 // keys real user traffic uses.
 const (
 	probeKKInstagramService = kkInstagramServiceName + "-probe"
+	probeInstaFixService    = instaFixServiceName + "-probe"
 	probeKKTikTokService    = kkTikTokServiceName + "-probe"
 	probeVxredditService    = redditVxredditServiceName + "-probe"
 	probeFacebedService     = facebedServiceName + "-probe"
@@ -330,7 +332,7 @@ func probeFacebedImageHandler(w http.ResponseWriter, r *http.Request) {
 // visits and 404s anything else, so a wrong probe URL fails loudly.
 func probeAllServicesHandler(w http.ResponseWriter, r *http.Request) {
 	switch r.Host {
-	case probeKKInstagramHost:
+	case probeKKInstagramHost, probeInstaFixHost:
 		http.Redirect(w, r, probeInstagramCDNURL, http.StatusFound)
 	case "www." + probeKKTikTokHost:
 		http.Redirect(w, r, probeTikTokCDNURL, http.StatusFound)
@@ -684,12 +686,13 @@ func TestCheckRedirectorHealthPinsEachProbeToItsOwnOrigin(t *testing.T) {
 	// kktiktok giving up and bouncing to tiktok.com has to be caught by the
 	// TikTok probe alone, without disturbing the other two services.
 	t.Setenv("KKINSTAGRAM_HOST", probeKKInstagramHost)
+	t.Setenv("INSTAFIX_HOST", probeInstaFixHost)
 	t.Setenv("KKTIKTOK_HOST", probeKKTikTokHost)
 	t.Setenv("VXREDDIT_HOST", probeVxredditHost)
 	t.Setenv("FACEBED_HOST", probeFacebedHost)
 
 	alerts := probeCaptureAdminAlerts(t)
-	probeForgetTrackerState(t, probeKKInstagramService, probeKKTikTokService, probeVxredditService, probeFacebedService)
+	probeForgetTrackerState(t, probeKKInstagramService, probeInstaFixService, probeKKTikTokService, probeVxredditService, probeFacebedService)
 	probeServeHTTPS(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Host == "www."+probeKKTikTokHost {
 			http.Redirect(w, r, probeTikTokOriginBounceURL, http.StatusFound)
@@ -714,7 +717,7 @@ func TestCheckRedirectorHealthPinsEachProbeToItsOwnOrigin(t *testing.T) {
 		t.Fatalf("a bounce back to %s must fail the TikTok probe, tracker holds %d", probeTikTokOrigin, got)
 	}
 
-	for _, service := range []string{probeKKInstagramService, probeVxredditService, probeFacebedService} {
+	for _, service := range []string{probeKKInstagramService, probeInstaFixService, probeVxredditService, probeFacebedService} {
 		if got := probeTrackerFailures(service); got != 0 {
 			t.Errorf("%s must be unaffected by the TikTok bounce, tracker holds %d", service, got)
 		}
@@ -737,10 +740,11 @@ func TestProbeKeysStaySeparateFromUserTraffic(t *testing.T) {
 	// The invariant documented at the top of redirector_health.go: a probe
 	// success must never reset failure counts accumulated from real user
 	// traffic, or a low-traffic outage would stay below the threshold forever.
-	trafficServices := []string{kkInstagramServiceName, kkTikTokServiceName, redditVxredditServiceName, facebedServiceName}
-	probeServices := []string{probeKKInstagramService, probeKKTikTokService, probeVxredditService, probeFacebedService}
+	trafficServices := []string{kkInstagramServiceName, instaFixServiceName, kkTikTokServiceName, redditVxredditServiceName, facebedServiceName}
+	probeServices := []string{probeKKInstagramService, probeInstaFixService, probeKKTikTokService, probeVxredditService, probeFacebedService}
 
 	t.Setenv("KKINSTAGRAM_HOST", probeKKInstagramHost)
+	t.Setenv("INSTAFIX_HOST", probeInstaFixHost)
 	t.Setenv("KKTIKTOK_HOST", probeKKTikTokHost)
 	t.Setenv("VXREDDIT_HOST", probeVxredditHost)
 	t.Setenv("FACEBED_HOST", probeFacebedHost)
@@ -777,6 +781,7 @@ func TestProbeKeysStaySeparateFromUserTraffic(t *testing.T) {
 
 func TestCheckRedirectorHealthProbesEveryService(t *testing.T) {
 	t.Setenv("KKINSTAGRAM_HOST", probeKKInstagramHost)
+	t.Setenv("INSTAFIX_HOST", probeInstaFixHost)
 	t.Setenv("KKTIKTOK_HOST", probeKKTikTokHost)
 	t.Setenv("VXREDDIT_HOST", probeVxredditHost)
 	t.Setenv("FACEBED_HOST", probeFacebedHost)
@@ -784,7 +789,7 @@ func TestCheckRedirectorHealthProbesEveryService(t *testing.T) {
 	requests := &probeRequestLog{}
 
 	alerts := probeCaptureAdminAlerts(t)
-	probeForgetTrackerState(t, probeKKInstagramService, probeKKTikTokService, probeVxredditService, probeFacebedService)
+	probeForgetTrackerState(t, probeKKInstagramService, probeInstaFixService, probeKKTikTokService, probeVxredditService, probeFacebedService)
 	probeServeHTTPS(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests.record(r)
 		probeAllServicesHandler(w, r)
@@ -792,7 +797,7 @@ func TestCheckRedirectorHealthProbesEveryService(t *testing.T) {
 
 	CheckRedirectorHealth()
 
-	for _, service := range []string{probeKKInstagramService, probeKKTikTokService, probeVxredditService, probeFacebedService} {
+	for _, service := range []string{probeKKInstagramService, probeInstaFixService, probeKKTikTokService, probeVxredditService, probeFacebedService} {
 		if got := probeTrackerFailures(service); got != 0 {
 			t.Errorf("%s: healthy probe recorded %d failure(s)", service, got)
 		}
@@ -800,6 +805,7 @@ func TestCheckRedirectorHealthProbesEveryService(t *testing.T) {
 
 	wantTargets := []string{
 		probeKKInstagramHost + "/reel/" + kkInstagramProbeShortcode + "/",
+		probeInstaFixHost + "/images/" + instaFixProbeShortcode + "/1",
 		"www." + probeKKTikTokHost + "/@i/video/" + kkTikTokProbeVideoID,
 		probeVxredditHost + vxredditProbePath,
 		probeFacebedHost + "/photo/",

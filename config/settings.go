@@ -85,6 +85,7 @@ var (
 	platformThreadsEnabledSetting    = manageBool(settings.KeyPlatformThreadsEnabled, "ENABLE_THREADS", true)
 	instagramFixedLinkServiceSetting = manage(settings.KeyInstagramFixedLinkService, getInstagramServiceFromEnv)
 	serviceKKInstagramHostSetting    = manage(settings.KeyServiceKKInstagramHost, getKKInstagramHostFromEnv)
+	serviceInstaFixHostSetting       = manage(settings.KeyServiceInstaFixHost, getInstaFixHostFromEnv)
 	serviceKKTikTokHostSetting       = manage(settings.KeyServiceKKTikTokHost, getKKTikTokHostFromEnv)
 	serviceVxredditHostSetting       = manage(settings.KeyServiceVxredditHost, getVxredditHostFromEnv)
 	serviceFacebedHostSetting        = manage(settings.KeyServiceFacebedHost, getFacebedHostFromEnv)

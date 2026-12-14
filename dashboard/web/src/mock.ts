@@ -275,7 +275,8 @@ function serviceRow(fixture: ServiceFixture): ServiceRow {
 
 const SERVICE_FIXTURES: ServiceFixture[] = [
   // Check OK, traffic failing.
-  { key: 'kkinstagram', label: 'kkinstagram', kind: 'free', host: 'kkinstagram.com', platforms: ['instagram'], role: 'Posts and reels (first step)', has_probe: true, state: 'degraded', traffic: { ok: 0.2, failed: 0.05, failures: 1, code: 'wrong_content' }, probe: { ok: 0.4 } },
+  { key: 'kkinstagram', label: 'kkinstagram', kind: 'free', host: 'kkinstagram.com', platforms: ['instagram'], role: 'Reels (first step), posts (after InstaFix)', has_probe: true, state: 'degraded', traffic: { ok: 0.2, failed: 0.05, failures: 1, code: 'wrong_content' }, probe: { ok: 0.4 } },
+  { key: 'instafix', label: 'InstaFix', kind: 'free', host: 'uuinstagram.com', platforms: ['instagram'], role: 'Posts with every carousel slide (first step)', has_probe: true, state: 'ok', traffic: { ok: 0.1 }, probe: { ok: 0.3 } },
   { key: 'apify', label: 'Apify gated posts', kind: 'paid', platforms: ['instagram'], role: 'Author-gated posts and login-only reel videos (special download)', fallback: true, state: 'off', off_reason: 'budget_paused', traffic: { ok: 120, failed: 70, since: 71, failures: 3, code: 'http_5xx' } },
   { key: 'apify-stories', label: 'Apify Stories', kind: 'paid', platforms: ['instagram'], role: 'Stories (special download)', state: 'off', off_reason: 'not_listed' },
   { key: 'hiker', label: 'HikerAPI', kind: 'paid', platforms: ['instagram'], role: 'Backup for gated posts and Stories', fallback: true, state: 'off', off_reason: 'not_configured' },
@@ -995,6 +996,7 @@ const REGISTRY: RegistryEntry[] = [
     impact: 'The domain of the Instagram link the bot sends when it can not download a post.',
   },
   hostEntry('kkinstagram', 'KKINSTAGRAM_HOST', 'kkinstagram.com', 'kkinstagram host'),
+  hostEntry('instafix', 'INSTAFIX_HOST', 'uuinstagram.com', 'InstaFix host'),
   hostEntry('kktiktok', 'KKTIKTOK_HOST', 'kktiktok.com', 'kktiktok host'),
   hostEntry('vxreddit', 'VXREDDIT_HOST', 'vxreddit.com', 'vxreddit host'),
   hostEntry('facebed', 'FACEBED_HOST', 'www.facebed.com', 'facebed host'),

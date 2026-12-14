@@ -16,7 +16,8 @@ import (
 // /{type}/{shortcode}/ path on a kkinstagram-style redirector with a bot
 // User-Agent. The service 302-redirects to a signed cdninstagram.com media URL
 // resolved on its own infrastructure, so this works from datacenter IPs where
-// direct Instagram access is blocked. Carousels yield only the first item.
+// direct Instagram access is blocked. Carousels yield only the first item
+// (InstaFix runs before it for /p/ posts).
 type InstagramKKInstagramExtractor struct {
 	tempDir string
 	host    string
@@ -25,15 +26,21 @@ type InstagramKKInstagramExtractor struct {
 // kkInstagramServiceName is the outage-tracker key for the kkinstagram redirector.
 const kkInstagramServiceName = "kkinstagram"
 
-// Normalized Instagram post types that always hold a video.
+// Normalized Instagram post types: a post (maybe a carousel), and the two
+// that always hold a video.
 const (
+	instagramPostTypePost = "p"
 	instagramPostTypeReel = "reel"
 	instagramPostTypeTV   = "tv"
 )
 
-// instagramPostPathPattern captures the post type (p/reel/reels/tv) and shortcode
-// from any recognized Instagram or proxy URL.
-var instagramPostPathPattern = regexp.MustCompile(`(?:instagram|toinstagram|onebigram|kksave|instagramez)\.com/(?:[^/]+/)?(p|reel|reels|tv)/([A-Za-z0-9_-]+)`)
+// instagramPostPathPattern captures the optional first segment (a username or
+// "share"), the post type (p/reel/reels/tv) and the shortcode from any
+// recognized Instagram or proxy URL.
+var instagramPostPathPattern = regexp.MustCompile(`(?:instagram|toinstagram|onebigram|kksave|instagramez)\.com/(?:([^/]+)/)?(p|reel|reels|tv)/([A-Za-z0-9_-]+)`)
+
+// instagramShareSegment opens the app's share links, whose id is no shortcode.
+const instagramShareSegment = "share"
 
 // NewInstagramKKInstagramExtractor creates a new kkinstagram redirect extractor.
 func NewInstagramKKInstagramExtractor(tempDir string) *InstagramKKInstagramExtractor {
@@ -124,19 +131,21 @@ func isInstagramVideoPostType(postType string) bool {
 }
 
 // instagramPostPath returns the normalized post type ("p", "reel", "tv") and the
-// shortcode for any recognized Instagram or proxy URL.
+// shortcode for any recognized Instagram or proxy URL; empty for a share link.
 func instagramPostPath(rawURL string) (string, string) {
+	postType := ""
+	shortcode := ""
 	matches := instagramPostPathPattern.FindStringSubmatch(rawURL)
+	isPostPath := (len(matches) == 4) && (instagramShareSegment != matches[1])
 
-	if len(matches) < 3 {
-		return "", ""
+	if isPostPath == true {
+		postType = matches[2]
+		shortcode = matches[3]
 	}
-
-	postType := matches[1]
 
 	if postType == "reels" {
 		postType = instagramPostTypeReel
 	}
 
-	return postType, matches[2]
+	return postType, shortcode
 }

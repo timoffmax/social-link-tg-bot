@@ -264,7 +264,7 @@ func TestOffReasonsAndTheirPrecedence(t *testing.T) {
 				t.Setenv("ENABLE_INSTAGRAM", "false")
 				t.Setenv("APIFY_TOKEN", "")
 			},
-			want: map[string]string{kkInstagramServiceName: serviceOffPlatform, apifyServiceName: serviceOffPlatform, storiesApifyServiceName: serviceOffPlatform, hikerServiceName: serviceOffPlatform, relayInstagramKey: serviceOffPlatform, youtubeApifyServiceName: serviceOffNotConfigured},
+			want: map[string]string{kkInstagramServiceName: serviceOffPlatform, instaFixServiceName: serviceOffPlatform, apifyServiceName: serviceOffPlatform, storiesApifyServiceName: serviceOffPlatform, hikerServiceName: serviceOffPlatform, relayInstagramKey: serviceOffPlatform, youtubeApifyServiceName: serviceOffNotConfigured},
 		},
 		{
 			name: "each platform switch",
@@ -423,7 +423,7 @@ func TestServicesStatusJSONShape(t *testing.T) {
 		t.Fatalf("got %s", encoded)
 	}
 
-	tikwm, _ := rows[6].(map[string]any)
+	tikwm, _ := rows[7].(map[string]any)
 
 	if (tikwm["host"] != nil) || (tikwm["traffic"] != nil) || (tikwm["off_reason"] != nil) {
 		t.Fatalf("null fields must be present as null: %v", tikwm)
@@ -489,6 +489,7 @@ func TestServiceCatalogGuards(t *testing.T) {
 
 	tracked := []string{
 		kkInstagramServiceName, kkInstagramServiceName + serviceProbeSuffix,
+		instaFixServiceName, instaFixServiceName + serviceProbeSuffix,
 		kkTikTokServiceName, kkTikTokServiceName + serviceProbeSuffix,
 		redditVxredditServiceName, redditVxredditServiceName + serviceProbeSuffix,
 		facebedServiceName, facebedServiceName + serviceProbeSuffix,

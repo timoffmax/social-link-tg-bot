@@ -137,6 +137,7 @@ type serviceCatalogEntry struct {
 // Outage-tracker keys of the catalog.
 const (
 	kkInstagramProbeKey    = kkInstagramServiceName + serviceProbeSuffix
+	instaFixProbeKey       = instaFixServiceName + serviceProbeSuffix
 	kkTikTokProbeKey       = kkTikTokServiceName + serviceProbeSuffix
 	vxredditProbeKey       = redditVxredditServiceName + serviceProbeSuffix
 	facebedProbeKey        = facebedServiceName + serviceProbeSuffix
@@ -152,11 +153,22 @@ var serviceCatalog = []serviceCatalogEntry{
 		Key:        kkInstagramServiceName,
 		Label:      "kkinstagram",
 		Kind:       serviceKindFree,
-		Role:       "Posts and reels (first step)",
+		Role:       "Reels (first step), posts (after InstaFix)",
 		Platforms:  []string{settings.PlatformInstagram},
 		TrafficKey: kkInstagramServiceName,
 		ProbeKey:   kkInstagramProbeKey,
 		host:       config.GetKKInstagramHost,
+		offRules:   []string{serviceOffPlatform},
+	},
+	{
+		Key:        instaFixServiceName,
+		Label:      "InstaFix",
+		Kind:       serviceKindFree,
+		Role:       "Posts with every carousel slide (first step)",
+		Platforms:  []string{settings.PlatformInstagram},
+		TrafficKey: instaFixServiceName,
+		ProbeKey:   instaFixProbeKey,
+		host:       config.GetInstaFixHost,
 		offRules:   []string{serviceOffPlatform},
 	},
 	{
