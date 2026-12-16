@@ -5,7 +5,8 @@
 # Deploys origin/master only. A deploy (full or --dashboard-only) runs only
 # from a clean local master checkout that equals origin/master. The server
 # then fetches origin master and fast-forwards to that same commit; if
-# origin/master moved in between, the deploy stops. Merge and push the
+# origin/master moved in between, the deploy stops. Before any build the
+# server checkout must be clean and on that commit. Merge and push the
 # change first. There is no override.
 
 set -euo pipefail
@@ -69,63 +70,106 @@ fi
 
 DEPLOY_BRANCH=master
 
+# die prints an error and stops the deploy
+die() {
+    log_error "$1"
+    exit 1
+}
+
+# list_flagged prints the lines of `git ls-files -v` (stdin) for files marked
+# assume-unchanged (lowercase tag) or skip-worktree (S); it fails only on a grep error
+list_flagged() {
+    grep -E '^([a-z]|S) ' || [ $? -eq 1 ]
+}
+
 # require_deployable_master stops the deploy unless the local checkout is a clean
 # master equal to origin/master, and sets DEPLOY_SHA to that commit
 require_deployable_master() {
-    local branch origin_sha status tracked flagged rc=0
+    local git_env_vars branch origin_sha status tracked flagged
 
-    # An inherited value would point the checks at another repository
-    unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY
+    # An inherited git variable (GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE, ...) would
+    # point the checks at another repository: clear every repository-local one
+    git_env_vars="$(git rev-parse --local-env-vars)" || die "git rev-parse --local-env-vars failed."
+    # shellcheck disable=SC2086
+    unset $git_env_vars
+    # Replace refs could make a checked commit show other content
+    export GIT_NO_REPLACE_OBJECTS=1
 
-    if ! git -C "$PROJECT_DIR" fetch --quiet origin "$DEPLOY_BRANCH"; then
-        log_error "Could not fetch origin/$DEPLOY_BRANCH."
-        exit 1
-    fi
-    origin_sha="$(git -C "$PROJECT_DIR" rev-parse --verify FETCH_HEAD)"
+    # Explicit refspec: refs/remotes/origin/master is updated even with an unusual fetch config
+    git -C "$PROJECT_DIR" fetch --quiet origin "+refs/heads/$DEPLOY_BRANCH:refs/remotes/origin/$DEPLOY_BRANCH" \
+        || die "Could not fetch origin/$DEPLOY_BRANCH."
+    # Full ref name: a local branch or tag named origin/master cannot shadow it
+    origin_sha="$(git -C "$PROJECT_DIR" rev-parse --verify --quiet "refs/remotes/origin/$DEPLOY_BRANCH^{commit}")" \
+        || die "Could not resolve refs/remotes/origin/$DEPLOY_BRANCH."
 
-    branch="$(git -C "$PROJECT_DIR" branch --show-current)"
+    branch="$(git -C "$PROJECT_DIR" branch --show-current)" || die "Could not read the current branch in $PROJECT_DIR."
     if [ "$branch" != "$DEPLOY_BRANCH" ]; then
-        log_error "Deploy runs only from $DEPLOY_BRANCH (current: ${branch:-detached HEAD}). Merge the change into $DEPLOY_BRANCH and push it first."
-        exit 1
+        die "Deploy runs only from $DEPLOY_BRANCH (current: ${branch:-detached HEAD}). Merge the change into $DEPLOY_BRANCH and push it first."
     fi
 
     # Fail closed: a failing git status stops the deploy
-    if ! status="$(git -C "$PROJECT_DIR" status --porcelain --untracked-files=all)"; then
-        log_error "git status failed in $PROJECT_DIR."
-        exit 1
-    fi
+    status="$(git -C "$PROJECT_DIR" status --porcelain --untracked-files=all)" || die "git status failed in $PROJECT_DIR."
     if [ -n "$status" ]; then
-        log_error "The working tree has uncommitted or untracked files. Commit them and merge into $DEPLOY_BRANCH, or stash them."
-        exit 1
+        die "The working tree has uncommitted or untracked files. Commit them and merge into $DEPLOY_BRANCH, or stash them."
     fi
 
     # git status does not show changes in files marked assume-unchanged or skip-worktree
-    if ! tracked="$(git -C "$PROJECT_DIR" ls-files -v)"; then
-        log_error "git ls-files failed in $PROJECT_DIR."
-        exit 1
-    fi
-    flagged="$(grep -E '^([a-z]|S) ' <<<"$tracked")" || rc=$?
-    if [ "$rc" -gt 1 ]; then
-        log_error "Could not check for assume-unchanged or skip-worktree files."
-        exit 1
-    fi
+    tracked="$(git -C "$PROJECT_DIR" ls-files -v)" || die "git ls-files failed in $PROJECT_DIR."
+    flagged="$(list_flagged <<<"$tracked")" || die "Could not check for assume-unchanged or skip-worktree files."
     if [ -n "$flagged" ]; then
         log_error "These tracked files are marked assume-unchanged or skip-worktree, so local edits may hide in them:"
         echo "$flagged"
-        log_error "Clear the flags (git update-index --no-assume-unchanged / --no-skip-worktree <file>) first."
-        exit 1
+        die "Clear the flags (git update-index --no-assume-unchanged / --no-skip-worktree <file>) first."
     fi
 
-    DEPLOY_SHA="$(git -C "$PROJECT_DIR" rev-parse --verify HEAD)"
+    DEPLOY_SHA="$(git -C "$PROJECT_DIR" rev-parse --verify --quiet "HEAD^{commit}")" || die "Could not resolve HEAD in $PROJECT_DIR."
     if [ "$DEPLOY_SHA" != "$origin_sha" ]; then
-        log_error "Local $DEPLOY_BRANCH differs from origin/$DEPLOY_BRANCH: push or pull first."
-        exit 1
+        die "Local $DEPLOY_BRANCH differs from origin/$DEPLOY_BRANCH: push or pull first."
     fi
 }
 
 # remote runs one command on the server
 remote() {
     ssh -i "$SERVER_SSH_KEY" "$SERVER_USER@$SERVER_IP" "$1"
+}
+
+# remote_git runs one git command in REMOTE_DIR on the server, with the same
+# environment handling as the local guard: every repository-local git variable
+# that the server's git lists is cleared and replace refs are ignored. The
+# script goes to `sh -s` on stdin, so it does not depend on the login shell.
+# It fails if that setup fails.
+remote_git() {
+    ssh -i "$SERVER_SSH_KEY" "$SERVER_USER@$SERVER_IP" 'sh -s' <<EOF
+cd $REMOTE_DIR || exit 1
+git_env_vars="\$(git rev-parse --local-env-vars)" || exit 1
+unset \$git_env_vars || exit 1
+export GIT_NO_REPLACE_OBJECTS=1
+$1
+EOF
+}
+
+# check_server_checkout stops the deploy unless the server checkout has no change
+# to a tracked file, no untracked file (ignored files are allowed) and no tracked
+# file marked assume-unchanged or skip-worktree. $1 tells what was already done.
+# Every git call fails closed. It never cleans or deletes anything on the server.
+check_server_checkout() {
+    local status tracked flagged
+
+    status="$(remote_git "git status --porcelain --untracked-files=all")" \
+        || die "git status failed on the server in $REMOTE_DIR. $1"
+    if [ -n "$status" ]; then
+        log_error "The server checkout in $REMOTE_DIR has local changes or untracked files:"
+        echo "$status"
+        die "$1 Commit, move or discard them on the server first."
+    fi
+
+    tracked="$(remote_git "git ls-files -v")" || die "git ls-files failed on the server in $REMOTE_DIR. $1"
+    flagged="$(list_flagged <<<"$tracked")" || die "Could not check the server for assume-unchanged or skip-worktree files. $1"
+    if [ -n "$flagged" ]; then
+        log_error "These tracked files on the server are marked assume-unchanged or skip-worktree, so local edits may hide in them:"
+        echo "$flagged"
+        die "$1 Clear the flags on the server first."
+    fi
 }
 
 # build_dashboard builds the React app (embedded into the binary) and then the dashboard binary
@@ -164,47 +208,45 @@ if [ "$RESTART_ONLY" = false ]; then
 
     # The server fetches origin master and must get the commit checked above
     log_info "Fetching $DEPLOY_BRANCH on server..."
-    remote "cd $REMOTE_DIR && git fetch origin $DEPLOY_BRANCH"
-    SERVER_SHA="$(remote "cd $REMOTE_DIR && git rev-parse --verify FETCH_HEAD")"
+    remote_git "git fetch origin $DEPLOY_BRANCH" \
+        || die "git fetch failed on the server. Nothing was pulled."
+    SERVER_SHA="$(remote_git "git rev-parse --verify --quiet 'FETCH_HEAD^{commit}'")" \
+        || die "Could not resolve FETCH_HEAD on the server. Nothing was pulled."
     if [ "$SERVER_SHA" != "$DEPLOY_SHA" ]; then
-        log_error "The server fetched $SERVER_SHA, not the checked $DEPLOY_SHA. origin/$DEPLOY_BRANCH moved, or the server's origin differs. Nothing was pulled. Pull locally and rerun."
-        exit 1
+        die "The server fetched $SERVER_SHA, not the checked $DEPLOY_SHA. origin/$DEPLOY_BRANCH moved, or the server's origin differs. Nothing was pulled. Pull locally and rerun."
     fi
 
-    # Local edits on the server would be built into the binaries: stop on any
-    # change to a tracked file there (fails the deploy if git status fails).
-    # Untracked server files are not checked.
-    SERVER_STATUS="$(remote "cd $REMOTE_DIR && git status --porcelain --untracked-files=no")"
-    if [ -n "$SERVER_STATUS" ]; then
-        log_error "The server checkout in $REMOTE_DIR has local changes:"
-        echo "$SERVER_STATUS"
-        log_error "Nothing was pulled or built. Commit or discard them on the server first."
-        exit 1
-    fi
+    # Local edits or untracked files on the server would be built into the binaries
+    # (ignored files, such as logs/ or vendor/, are not checked)
+    check_server_checkout "Nothing was pulled or built."
 
     if [ "$DASHBOARD_ONLY" = true ]; then
         # The bot applies migrations on start; new dashboard SQL may need them.
         # Checked before the update, so the checkout stays put and a rerun stops too.
         log_info "Checking for new migrations..."
-        NEW_MIGRATIONS="$(remote "cd $REMOTE_DIR && git diff --name-only HEAD FETCH_HEAD -- migrations/")"
+        NEW_MIGRATIONS="$(remote_git "git diff --name-only HEAD FETCH_HEAD -- migrations/")" \
+            || die "Could not check the server for new migrations. Nothing was pulled."
 
         if [ -n "$NEW_MIGRATIONS" ]; then
             log_error "master brings new migrations, which only the bot applies on restart:"
             echo "$NEW_MIGRATIONS"
-            log_error "Nothing was pulled. Run the full deploy first: $0"
-            exit 1
+            die "Nothing was pulled. Run the full deploy first: $0"
         fi
     fi
 
     # Move the server checkout to the checked commit (fast-forward only)
     log_info "Updating server checkout to $DEPLOY_SHA..."
-    remote "cd $REMOTE_DIR && git merge --ff-only $DEPLOY_SHA"
-    # --ff-only leaves a checkout that is already ahead of the commit where it is
-    SERVER_HEAD="$(remote "cd $REMOTE_DIR && git rev-parse --verify HEAD")"
+    remote_git "git merge --ff-only $DEPLOY_SHA" \
+        || die "git merge --ff-only $DEPLOY_SHA failed on the server. Nothing was built."
+
+    # Before any build: the server must be exactly on the checked commit and clean.
+    # --ff-only leaves a checkout that is already ahead of the commit where it is.
+    SERVER_HEAD="$(remote_git "git rev-parse --verify --quiet 'HEAD^{commit}'")" \
+        || die "Could not resolve HEAD on the server. Nothing was built."
     if [ "$SERVER_HEAD" != "$DEPLOY_SHA" ]; then
-        log_error "The server checkout is on $SERVER_HEAD, not $DEPLOY_SHA (it is ahead of origin/$DEPLOY_BRANCH). Nothing was built. Reset it on the server first."
-        exit 1
+        die "The server checkout is on $SERVER_HEAD, not $DEPLOY_SHA (it is ahead of origin/$DEPLOY_BRANCH). Nothing was built. Reset it on the server first."
     fi
+    check_server_checkout "The server checkout was updated, but nothing was built."
 
     if [ "$DEPLOY_BOT" = true ]; then
         # Build on server (to avoid GLIBC issues)
