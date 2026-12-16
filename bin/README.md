@@ -18,12 +18,12 @@ cp bin/deploy.conf.sample bin/deploy.conf
 # edit deploy.conf: SERVER_IP, SERVER_USER, SERVER_SSH_KEY, REMOTE_DIR, SERVICE_NAME
 # optional: DASHBOARD_SERVICE_NAME to deploy the owner dashboard too
 
-./bin/deploy                   # full deploy: git pull, build on the server, restart
+./bin/deploy                   # full deploy: update to origin/master, build on the server, restart
 ./bin/deploy --restart-only    # restart without pulling or rebuilding
-./bin/deploy --dashboard-only  # git pull, then build and restart only the dashboard
+./bin/deploy --dashboard-only  # update to origin/master, then build and restart only the dashboard
 ```
 
-`bin/deploy` builds nothing locally: over SSH it runs `git pull origin master` in `REMOTE_DIR`, builds with `/usr/local/go/bin/go build` there (avoids GLIBC mismatches), restarts `SERVICE_NAME` with `sudo systemctl`, then prints the service status and the last log lines. Push your commits first.
+`bin/deploy` builds nothing locally: over SSH it runs `git fetch origin master` in `REMOTE_DIR`, checks that the server fetched the same commit as the local `HEAD` (else it stops: `origin/master` moved), fast-forwards to it with `git merge --ff-only`, builds with `/usr/local/go/bin/go build` there (avoids GLIBC mismatches), restarts `SERVICE_NAME` with `sudo systemctl`, then prints the service status and the last log lines. A deploy means: merge into `master`, push, then run `bin/deploy` from a clean `master` checkout. Before any remote step the script fetches `origin/master` and stops unless the current branch is `master`, the working tree is clean (untracked files count) and `HEAD` equals `origin/master`; there is no override. `--restart-only` pulls nothing, so it skips this check.
 
 **Dashboard step (optional).** Only when `deploy.conf` sets `DASHBOARD_SERVICE_NAME`: after the bot is built and restarted it runs `npm ci && npm run build` in `dashboard/web` (the React app is embedded into the binary, so the server needs Node 22+), builds `social-link-dashboard` from `./cmd/dashboard`, restarts `DASHBOARD_SERVICE_NAME` and prints its status. A failed dashboard step leaves the bot deploy as it is, is reported as an error and makes the script exit with 1 at the end. `--dashboard-only` skips the bot's build and restart; before pulling it checks whether master brings new files in `migrations/` (only the bot applies them, on restart) and, if so, stops without pulling and asks for the full deploy first. `--restart-only` restarts both services. Without `DASHBOARD_SERVICE_NAME`, `--dashboard-only` stops with an error. See [docs/dashboard.md](../docs/dashboard.md).
 

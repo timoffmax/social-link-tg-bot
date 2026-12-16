@@ -2,6 +2,11 @@
 
 # Simple deployment script for Social Link Telegram Bot
 # ====================================================
+# Deploys origin/master only. A deploy (full or --dashboard-only) runs only
+# from a clean local master checkout that equals origin/master. The server
+# then fetches origin master and fast-forwards to that same commit; if
+# origin/master moved in between, the deploy stops. Merge and push the
+# change first. There is no override.
 
 set -euo pipefail
 
@@ -37,6 +42,7 @@ usage() {
     echo "Usage: $0 [--restart-only] [--dashboard-only]"
     echo "  --restart-only    restart without pulling or building"
     echo "  --dashboard-only  pull, build and restart only the dashboard (needs DASHBOARD_SERVICE_NAME)"
+    echo "A deploy that pulls runs only from a clean local master equal to origin/master."
 }
 
 # Parse options
@@ -60,6 +66,37 @@ DEPLOY_BOT=true
 if [ "$DASHBOARD_ONLY" = true ]; then
     DEPLOY_BOT=false
 fi
+
+DEPLOY_BRANCH=master
+
+# require_deployable_master stops the deploy unless the local checkout is a clean
+# master equal to origin/master, and sets DEPLOY_SHA to that commit
+require_deployable_master() {
+    local branch origin_sha
+
+    if ! git -C "$PROJECT_DIR" fetch --quiet origin "$DEPLOY_BRANCH"; then
+        log_error "Could not fetch origin/$DEPLOY_BRANCH."
+        exit 1
+    fi
+    origin_sha="$(git -C "$PROJECT_DIR" rev-parse --verify FETCH_HEAD)"
+
+    branch="$(git -C "$PROJECT_DIR" branch --show-current)"
+    if [ "$branch" != "$DEPLOY_BRANCH" ]; then
+        log_error "Deploy runs only from $DEPLOY_BRANCH (current: ${branch:-detached HEAD}). Merge the change into $DEPLOY_BRANCH and push it first."
+        exit 1
+    fi
+
+    if [ -n "$(git -C "$PROJECT_DIR" status --porcelain)" ]; then
+        log_error "The working tree has uncommitted or untracked files. Commit them and merge into $DEPLOY_BRANCH, or stash them."
+        exit 1
+    fi
+
+    DEPLOY_SHA="$(git -C "$PROJECT_DIR" rev-parse --verify HEAD)"
+    if [ "$DEPLOY_SHA" != "$origin_sha" ]; then
+        log_error "Local $DEPLOY_BRANCH differs from origin/$DEPLOY_BRANCH: push or pull first."
+        exit 1
+    fi
+}
 
 # remote runs one command on the server
 remote() {
@@ -97,11 +134,22 @@ echo "🚀 Deploying Social Link Bot"
 echo "============================"
 
 if [ "$RESTART_ONLY" = false ]; then
+    # Before any remote step: local must be a clean master equal to origin/master
+    require_deployable_master
+
+    # The server fetches origin master and must get the commit checked above
+    log_info "Fetching $DEPLOY_BRANCH on server..."
+    remote "cd $REMOTE_DIR && git fetch origin $DEPLOY_BRANCH"
+    SERVER_SHA="$(remote "cd $REMOTE_DIR && git rev-parse --verify FETCH_HEAD")"
+    if [ "$SERVER_SHA" != "$DEPLOY_SHA" ]; then
+        log_error "The server fetched $SERVER_SHA, not the checked $DEPLOY_SHA. origin/$DEPLOY_BRANCH moved, or the server's origin differs. Nothing was pulled. Pull locally and rerun."
+        exit 1
+    fi
+
     if [ "$DASHBOARD_ONLY" = true ]; then
         # The bot applies migrations on start; new dashboard SQL may need them.
-        # Checked before the pull, so the checkout stays put and a rerun stops too.
+        # Checked before the update, so the checkout stays put and a rerun stops too.
         log_info "Checking for new migrations..."
-        remote "cd $REMOTE_DIR && git fetch origin master"
         NEW_MIGRATIONS="$(remote "cd $REMOTE_DIR && git diff --name-only HEAD FETCH_HEAD -- migrations/")"
 
         if [ -n "$NEW_MIGRATIONS" ]; then
@@ -112,9 +160,15 @@ if [ "$RESTART_ONLY" = false ]; then
         fi
     fi
 
-    # Push latest code to server
-    log_info "Pushing latest code to server..."
-    remote "cd $REMOTE_DIR && git pull origin master"
+    # Move the server checkout to the checked commit (fast-forward only)
+    log_info "Updating server checkout to $DEPLOY_SHA..."
+    remote "cd $REMOTE_DIR && git merge --ff-only $DEPLOY_SHA"
+    # --ff-only leaves a checkout that is already ahead of the commit where it is
+    SERVER_HEAD="$(remote "cd $REMOTE_DIR && git rev-parse --verify HEAD")"
+    if [ "$SERVER_HEAD" != "$DEPLOY_SHA" ]; then
+        log_error "The server checkout is on $SERVER_HEAD, not $DEPLOY_SHA (it is ahead of origin/$DEPLOY_BRANCH). Nothing was built. Reset it on the server first."
+        exit 1
+    fi
 
     if [ "$DEPLOY_BOT" = true ]; then
         # Build on server (to avoid GLIBC issues)

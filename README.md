@@ -163,12 +163,14 @@ These are read from the process environment, not from the bot's `.env`. `cd dash
 
 ```bash
 cp bin/deploy.conf.sample bin/deploy.conf   # set SERVER_IP, SERVER_USER, SERVER_SSH_KEY, REMOTE_DIR, SERVICE_NAME
-./bin/deploy                                # git pull and build on the server, then restart
+./bin/deploy                                # update the server to origin/master, build there, restart
 ./bin/deploy --restart-only                 # restart without pulling or rebuilding
 ./bin/deploy --dashboard-only               # pull, build and restart only the owner dashboard
 ```
 
 The dashboard step is optional: it runs only when `bin/deploy.conf` sets `DASHBOARD_SERVICE_NAME` (the server then needs Node 22+ for the frontend build); with it set, `--restart-only` restarts the dashboard too.
+
+Deploy from a clean local `master` that equals `origin/master`: merge and push first, the script refuses anything else.
 
 `make status` and `make logs` read the same `bin/deploy.conf`. See [bin/README.md](bin/README.md) for the full deployment and one-time server setup guide.
 
