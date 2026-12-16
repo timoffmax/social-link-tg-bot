@@ -613,14 +613,7 @@ func (e *ThreadsExtractor) checkFixthreadsMediaURL(mediaURL string) error {
 // checkFixthreadsHealth reads a hidden post like a user's link (page, post,
 // a media slot on the CDN) and checks that its first item downloads as media.
 func (e *ThreadsExtractor) checkFixthreadsHealth(ctx context.Context, postPath string) error {
-	var post threadsPost
-	pageURL := fmt.Sprintf("%s/%s", e.fxBase, postPath)
-	page, err := e.fetchFixthreadsPage(ctx, pageURL)
-
-	if err == nil {
-		wantCode := threadsPostCode(postPath)
-		post, err = parseFixthreadsPage(page, wantCode)
-	}
+	post, err := e.readFixthreadsPostPath(ctx, postPath)
 
 	if (err == nil) && (len(post.Media) == 0) {
 		err = errFixthreadsProbeNoMedia
@@ -640,6 +633,21 @@ func (e *ThreadsExtractor) checkFixthreadsHealth(ctx context.Context, postPath s
 	}
 
 	return err
+}
+
+// readFixthreadsPostPath reads the post of "@user/post/<code>" from its
+// fixthreads page.
+func (e *ThreadsExtractor) readFixthreadsPostPath(ctx context.Context, postPath string) (threadsPost, error) {
+	var result threadsPost
+	pageURL := fmt.Sprintf("%s/%s", e.fxBase, postPath)
+	page, err := e.fetchFixthreadsPage(ctx, pageURL)
+
+	if err == nil {
+		wantCode := threadsPostCode(postPath)
+		result, err = parseFixthreadsPage(page, wantCode)
+	}
+
+	return result, err
 }
 
 // checkFixthreadsMediaDownload requests a media URL and accepts HTTP 200 with

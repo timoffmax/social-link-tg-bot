@@ -12,6 +12,7 @@ package services
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -101,6 +102,11 @@ func probeFacebed() {
 // the probe also tests fixthreads' session; replace it if it is deleted.
 const fixthreadsProbePostPath = "@workation_memes/post/DgTEx7WjeJA"
 
+// fixthreadsControlPostPath is a public post that fixthreads reads without
+// its session; replace it if it is deleted. When fixthreads redirects the
+// probe post, the probe reads this post to tell where the fault is.
+const fixthreadsControlPostPath = "@zuck/post/Ddt7cL5EfUG"
+
 // probeFixthreads checks that fixthreads still reads the hidden probe post
 // and that its photo downloads from the CDN.
 func probeFixthreads() {
@@ -110,7 +116,8 @@ func probeFixthreads() {
 	err := extractor.checkFixthreadsHealth(ctx, fixthreadsProbePostPath)
 
 	if err != nil {
-		message := fmt.Sprintf("probe (post %s): %v", fixthreadsProbePostPath, err)
+		cause := fixthreadsProbeCause(ctx, extractor, err)
+		message := fmt.Sprintf("probe (post %s): %v%s", fixthreadsProbePostPath, err, cause)
 		log.Printf("🩺 [%s] probe failed: %v", service, err)
 		ReportServiceFailure(service, message)
 	}
@@ -119,6 +126,40 @@ func probeFixthreads() {
 		log.Printf("🩺 [%s] probe OK", service)
 		ReportServiceSuccess(service)
 	}
+}
+
+// fixthreadsProbeCause reads the public control post when fixthreads
+// redirected the probe post and returns the alert's verdict on which of the
+// two is at fault; "" for any other probe failure.
+func fixthreadsProbeCause(ctx context.Context, extractor *ThreadsExtractor, probeErr error) string {
+	result := ""
+	isRedirect := errors.Is(probeErr, ErrThreadsPostUnavailable)
+
+	if isRedirect == true {
+		_, controlErr := extractor.readFixthreadsPostPath(ctx, fixthreadsControlPostPath)
+		result = fixthreadsControlVerdict(controlErr)
+	}
+
+	return result
+}
+
+// fixthreadsControlVerdict words the control post's result: read (the probe
+// post or fixthreads' session for hidden posts is at fault), redirected too
+// (fixthreads is down, or the control post is gone) or failed some other way.
+func fixthreadsControlVerdict(controlErr error) string {
+	isRead := (controlErr == nil)
+	isRedirect := errors.Is(controlErr, ErrThreadsPostUnavailable)
+	result := fmt.Sprintf("; the public post %s failed too: %v", fixthreadsControlPostPath, controlErr)
+
+	if isRead == true {
+		result = fmt.Sprintf("; fixthreads still reads the public post %s, so the probe post is gone (replace it) or fixthreads lost its session for hidden posts", fixthreadsControlPostPath)
+	}
+
+	if isRedirect == true {
+		result = fmt.Sprintf("; fixthreads redirects the public post %s too, so fixthreads itself is down (or that public post is gone: replace it)", fixthreadsControlPostPath)
+	}
+
+	return result
 }
 
 // vxredditProbePath is a known-stable public video post used to verify that

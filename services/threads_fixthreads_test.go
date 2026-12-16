@@ -359,6 +359,7 @@ func TestProbeFixthreadsOutcomes(t *testing.T) {
 	pageTarget := fmt.Sprintf("%s/%s", probeFixthreadsHost, fixthreadsProbePostPath)
 	slotTarget := fmt.Sprintf("%s/m/%s/0.jpg", probeFixthreadsHost, probeFixthreadsCode)
 	imageTarget := probeFixthreadsCDNHost + probeFixthreadsCDNPath
+	controlTarget := fmt.Sprintf("%s/%s", probeFixthreadsHost, fixthreadsControlPostPath)
 	pageHandler := probeFixthreadsPageHandler
 	slotHandler := probeFixthreadsSlotHandler
 	imageHandler := probeFixthreadsImageHandler
@@ -377,7 +378,7 @@ func TestProbeFixthreadsOutcomes(t *testing.T) {
 				http.Redirect(w, r, "https://www.threads.com/"+fixthreadsProbePostPath, http.StatusFound)
 			},
 			wantFailure: true,
-			wantTargets: []string{pageTarget},
+			wantTargets: []string{pageTarget, controlTarget},
 		},
 		{
 			name:        "slot off the CDN",
@@ -464,5 +465,75 @@ func TestFixthreadsPostWithoutReplyHasNoParent(t *testing.T) {
 
 	if (post.Parent != nil) || (errors.Is(err, errThreadsPostQuoteOnly) == false) {
 		t.Fatalf("expected no parent, got %+v %v", post.Parent, err)
+	}
+}
+
+func TestProbeFixthreadsRedirectAlertNamesTheFault(t *testing.T) {
+	probePage := "/" + fixthreadsProbePostPath
+	controlPage := "/" + fixthreadsControlPostPath
+	controlCode := threadsPostCode(fixthreadsControlPostPath)
+	redirect := func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "https://www.threads.com"+r.URL.Path, http.StatusFound)
+	}
+	cases := []struct {
+		name           string
+		controlHandler http.HandlerFunc
+		wantText       string
+	}{
+		{
+			name: "public post read",
+			controlHandler: func(w http.ResponseWriter, r *http.Request) {
+				probeWriteHTML(w, fixthreadsTestPage("https://"+probeFixthreadsHost, controlCode))
+			},
+			wantText: "so the probe post is gone (replace it) or fixthreads lost its session for hidden posts",
+		},
+		{name: "public post redirected too", controlHandler: redirect, wantText: "so fixthreads itself is down (or that public post is gone: replace it)"},
+		{
+			name:           "public post fails otherwise",
+			controlHandler: func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusBadGateway) },
+			wantText:       "failed too: ",
+		},
+	}
+
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			requests := &probeRequestLog{}
+			alerts := probeCaptureAdminAlerts(t)
+			probeForgetTrackerState(t, fixthreadsProbeKey, fixthreadsServiceName)
+			probeServeHTTPS(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests.record(r)
+
+				switch r.URL.Path {
+				case probePage:
+					redirect(w, r)
+				case controlPage:
+					testCase.controlHandler(w, r)
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+
+			for i := 0; i < outageAlertThreshold; i++ {
+				probeFixthreads()
+			}
+
+			text := alerts.textFor("outage:" + fixthreadsProbeKey)
+
+			if strings.Contains(text, testCase.wantText) == false {
+				t.Errorf("alert %q does not contain %q", text, testCase.wantText)
+			}
+
+			if got := len(requests.snapshot()); got != (2 * outageAlertThreshold) {
+				t.Errorf("%d requests, want the probe and the public post per run", got)
+			}
+		})
+	}
+}
+
+func TestProbeFixthreadsOtherFailureSkipsThePublicPost(t *testing.T) {
+	cause := fixthreadsProbeCause(context.Background(), NewThreadsExtractor(""), errFixthreadsProbeNoMedia)
+
+	if cause != "" {
+		t.Fatalf("expected no cause, got %q", cause)
 	}
 }
