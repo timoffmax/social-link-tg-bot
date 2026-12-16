@@ -8,7 +8,7 @@ SERVER_IP="your.server.ip.address"
 SERVER_USER="your-username"
 SERVER_SSH_KEY="/home/your-local-user/.ssh/your_deploy_key" # Required: bin/deploy passes it to every ssh call
 
-# Git checkout of this repository on the server (bin/deploy runs git pull and go build there)
+# Git checkout of this repository on the server (bin/deploy fast-forwards it to origin/master and runs go build there)
 REMOTE_DIR="/var/www/social-link-tg-bot"
 
 # systemd service restarted by bin/deploy

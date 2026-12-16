@@ -165,7 +165,7 @@ These are read from the process environment, not from the bot's `.env`. `cd dash
 cp bin/deploy.conf.sample bin/deploy.conf   # set SERVER_IP, SERVER_USER, SERVER_SSH_KEY, REMOTE_DIR, SERVICE_NAME
 ./bin/deploy                                # update the server to origin/master, build there, restart
 ./bin/deploy --restart-only                 # restart without pulling or rebuilding
-./bin/deploy --dashboard-only               # pull, build and restart only the owner dashboard
+./bin/deploy --dashboard-only               # update the server to origin/master, build and restart only the owner dashboard
 ```
 
 The dashboard step is optional: it runs only when `bin/deploy.conf` sets `DASHBOARD_SERVICE_NAME` (the server then needs Node 22+ for the frontend build); with it set, `--restart-only` restarts the dashboard too.

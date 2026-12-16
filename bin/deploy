@@ -40,9 +40,9 @@ fi
 
 usage() {
     echo "Usage: $0 [--restart-only] [--dashboard-only]"
-    echo "  --restart-only    restart without pulling or building"
-    echo "  --dashboard-only  pull, build and restart only the dashboard (needs DASHBOARD_SERVICE_NAME)"
-    echo "A deploy that pulls runs only from a clean local master equal to origin/master."
+    echo "  --restart-only    restart without updating the server checkout or building"
+    echo "  --dashboard-only  fast-forward the server to origin/master, build and restart only the dashboard (needs DASHBOARD_SERVICE_NAME)"
+    echo "A deploy that updates the server runs only from a clean local master equal to origin/master."
 }
 
 # Parse options
@@ -72,7 +72,10 @@ DEPLOY_BRANCH=master
 # require_deployable_master stops the deploy unless the local checkout is a clean
 # master equal to origin/master, and sets DEPLOY_SHA to that commit
 require_deployable_master() {
-    local branch origin_sha
+    local branch origin_sha status tracked flagged rc=0
+
+    # An inherited value would point the checks at another repository
+    unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY
 
     if ! git -C "$PROJECT_DIR" fetch --quiet origin "$DEPLOY_BRANCH"; then
         log_error "Could not fetch origin/$DEPLOY_BRANCH."
@@ -86,8 +89,30 @@ require_deployable_master() {
         exit 1
     fi
 
-    if [ -n "$(git -C "$PROJECT_DIR" status --porcelain)" ]; then
+    # Fail closed: a failing git status stops the deploy
+    if ! status="$(git -C "$PROJECT_DIR" status --porcelain --untracked-files=all)"; then
+        log_error "git status failed in $PROJECT_DIR."
+        exit 1
+    fi
+    if [ -n "$status" ]; then
         log_error "The working tree has uncommitted or untracked files. Commit them and merge into $DEPLOY_BRANCH, or stash them."
+        exit 1
+    fi
+
+    # git status does not show changes in files marked assume-unchanged or skip-worktree
+    if ! tracked="$(git -C "$PROJECT_DIR" ls-files -v)"; then
+        log_error "git ls-files failed in $PROJECT_DIR."
+        exit 1
+    fi
+    flagged="$(grep -E '^([a-z]|S) ' <<<"$tracked")" || rc=$?
+    if [ "$rc" -gt 1 ]; then
+        log_error "Could not check for assume-unchanged or skip-worktree files."
+        exit 1
+    fi
+    if [ -n "$flagged" ]; then
+        log_error "These tracked files are marked assume-unchanged or skip-worktree, so local edits may hide in them:"
+        echo "$flagged"
+        log_error "Clear the flags (git update-index --no-assume-unchanged / --no-skip-worktree <file>) first."
         exit 1
     fi
 
@@ -143,6 +168,17 @@ if [ "$RESTART_ONLY" = false ]; then
     SERVER_SHA="$(remote "cd $REMOTE_DIR && git rev-parse --verify FETCH_HEAD")"
     if [ "$SERVER_SHA" != "$DEPLOY_SHA" ]; then
         log_error "The server fetched $SERVER_SHA, not the checked $DEPLOY_SHA. origin/$DEPLOY_BRANCH moved, or the server's origin differs. Nothing was pulled. Pull locally and rerun."
+        exit 1
+    fi
+
+    # Local edits on the server would be built into the binaries: stop on any
+    # change to a tracked file there (fails the deploy if git status fails).
+    # Untracked server files are not checked.
+    SERVER_STATUS="$(remote "cd $REMOTE_DIR && git status --porcelain --untracked-files=no")"
+    if [ -n "$SERVER_STATUS" ]; then
+        log_error "The server checkout in $REMOTE_DIR has local changes:"
+        echo "$SERVER_STATUS"
+        log_error "Nothing was pulled or built. Commit or discard them on the server first."
         exit 1
     fi
 
